@@ -8,6 +8,7 @@ Werkt op iPhone, iPad, Mac en elke laptop, ook zonder internet (achter in de tui
 - **Te doen**: de taken van deze maand, wat is blijven liggen, en een vooruitblik. Filter per persoon.
 - **Kalender**: jaaroverzicht met per maand het aantal taken en wat er bloeit. Tik op een maand voor de lijst.
 - **Planten**: zoeken, filteren per zone, toevoegen uit de bibliotheek (20 planten) of via Claude.
+- **Dagboek**: notities met datum, zone, plant en foto's. Een plant archiveren (dood, weggehaald, afgeoogst) zet er automatisch een notitie in.
 - **Foto's**: per plant een hoofdfoto en een fotologboek. De app verkleint foto's zelf (± 250 KB per foto), dus de gratis Supabase-opslag van 1 GB is goed voor duizenden foto's.
 - **Zones**: voortuin, achtertuin, kasje (vrij aan te passen; een tweede kas is gewoon een extra zone).
 - **Instellingen**: wie ben jij, personen, koppeling met Supabase, back-up.
@@ -63,3 +64,11 @@ De publieke sleutel mag in de app staan; de beveiliging zit in de database (alle
 - Koppeling met Home Assistant (bodemvocht, beregening)
 - Weer: vorstwaarschuwing, niet bemesten voor een hittegolf
 - AI-knop in de app zelf, zodat Irene ook planten kan laten opzoeken
+
+## Supabase wakker houden
+Gratis Supabase-projecten pauzeren na een week zonder gebruik. De GitHub Action *Supabase wakker houden* (map `.github/workflows`) roept de database twee keer per week aan.
+1. Draai het blok *Wakker houden* uit `supabase.sql` in de SQL Editor.
+2. Zet in GitHub bij **Settings → Secrets and variables → Actions** twee secrets: `SUPABASE_URL` en `SUPABASE_KEY` (de publieke sleutel).
+3. Test bij **Actions → Supabase wakker houden → Run workflow**.
+
+Let op: GitHub zet geplande acties uit als er 60 dagen niets aan de repository is veranderd. Je krijgt dan een mail; één klik op *Enable workflow* zet hem weer aan.

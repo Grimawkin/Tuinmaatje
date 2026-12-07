@@ -55,3 +55,9 @@ drop policy if exists "fotos wijzigen" on storage.objects;
 create policy "fotos wijzigen" on storage.objects for update to authenticated using (bucket_id = 'fotos') with check (bucket_id = 'fotos');
 drop policy if exists "fotos verwijderen" on storage.objects;
 create policy "fotos verwijderen" on storage.objects for delete to authenticated using (bucket_id = 'fotos');
+
+-- ===== Wakker houden =====
+-- Een onschuldige functie die alleen de tijd teruggeeft; de GitHub Action roept hem twee keer per week aan.
+create or replace function public.wakker() returns timestamptz
+language sql stable as $$ select now() $$;
+grant execute on function public.wakker() to anon, authenticated;

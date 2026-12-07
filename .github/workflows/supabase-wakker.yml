@@ -1,0 +1,26 @@
+# Houdt het gratis Supabase-project wakker: Supabase pauzeert gratis projecten na een week zonder gebruik.
+# Dit vraagt twee keer per week de database even "ben je er nog?".
+# Nodig: repository secrets SUPABASE_URL en SUPABASE_KEY (Settings > Secrets and variables > Actions).
+name: Supabase wakker houden
+
+on:
+  schedule:
+    - cron: "17 5 * * 1,4"   # maandag en donderdag, rond 6:17 Nederlandse tijd
+  workflow_dispatch:          # handmatig starten kan ook (tabblad Actions)
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Database aanroepen
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_KEY" ]; then
+            echo "SUPABASE_URL en/of SUPABASE_KEY ontbreken bij de repository secrets."; exit 1
+          fi
+          code=$(curl -s -o antwoord.txt -w "%{http_code}" -X POST "${SUPABASE_URL%/}/rest/v1/rpc/wakker" \
+            -H "apikey: $SUPABASE_KEY" -H "Authorization: Bearer $SUPABASE_KEY" -H "Content-Type: application/json" -d '{}')
+          echo "Antwoord ($code): $(cat antwoord.txt)"
+          [ "$code" = "200" ] || exit 1
