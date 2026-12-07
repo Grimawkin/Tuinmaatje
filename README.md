@@ -14,7 +14,8 @@ Werkt op iPhone, iPad, Mac en elke laptop, ook zonder internet (achter in de tui
 ### Hoe taken werken
 - Taken komen uit de planten (bijv. "Roos: snoeien in maart") plus algemene tuintaken.
 - Een taak in aansluitende maanden (bijv. maart + april) is **één klus in die periode**: afvinken in maart telt ook voor april.
-- Taken met **elke maand opnieuw** (bijmesten, oogsten, dieven) komen elke maand terug.
+- Taken met **elke maand opnieuw** (bijmesten, oogsten) komen elke maand terug.
+- **Wekelijkse taken** lopen van een startdatum tot (eventueel) een einddatum, en kunnen elk jaar terugkomen. Je vinkt ze per week af onder *Deze week*.
 - Niet gedaan? Dan staat de taak onder **Blijven liggen** (tot twee maanden terug). Of kies **Overslaan dit jaar**.
 - Toewijzen aan Rudi, Irene, Mare of Ruurd kan per taak, zonder dat de kinderen een account nodig hebben.
 

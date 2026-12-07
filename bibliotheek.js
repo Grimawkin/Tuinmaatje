@@ -118,7 +118,7 @@ window.TUIN_BIBLIOTHEEK = [
       { titel: "Zaaien (binnen)", maanden: [3], uitleg: "Op 20 °C." },
       { titel: "Verspenen", maanden: [4], uitleg: "" },
       { titel: "Uitplanten in de kas", maanden: [5], uitleg: "Als de nachten niet meer onder 10 °C komen." },
-      { titel: "Dieven (zijscheuten uitbreken)", maanden: [6,7,8,9], uitleg: "Wekelijks.", elkeMaand: true },
+      { titel: "Dieven (zijscheuten uitbreken)", herhaling: "week", vanaf: "2026-06-01", tot: "2026-09-30", elkJaar: true, uitleg: "" },
       { titel: "Bijmesten", maanden: [6,7,8,9], uitleg: "", elkeMaand: true },
       { titel: "Oogsten", maanden: [7,8,9,10], uitleg: "", elkeMaand: true } ] },
   { naam: "Komkommer", latijn: "Cucumis sativus", soort: "kas",
