@@ -109,6 +109,18 @@ window.TUIN_BIBLIOTHEEK = [
       { titel: "Vruchten dunnen", maanden: [6], uitleg: "Na de natuurlijke junirui: 1–2 appels per tros." },
       { titel: "Oogsten", maanden: [9,10], uitleg: "", elkeMaand: true } ] },
 
+  { naam: "Druif (druivenstruik)", latijn: "Vitis vinifera", soort: "sier",
+    licht: "zon, warm en beschut (zuidmuur of kas)", water: "matig; jonge planten regelmatig", voeding: "Organische mest of fruitmest in maart/april; niet te veel stikstof",
+    grond: "goed doorlatend, niet te nat", winterhard: "ja (de meeste rassen)", hoogte: "klimmend, 2–4 m langs draad of pergola", bloei: [6], giftigKat: "ja (vruchten)",
+    notities: "Snoei in de winter vóór eind januari: daarna gaat de sapstroom op gang en 'bloedt' de plant uit de snoeiwonden. Druiven en rozijnen zijn giftig voor huisdieren.",
+    taken: [
+      { titel: "Wintersnoei: zijtakken terug tot 1–2 ogen", maanden: [12,1], uitleg: "Op een vorstvrije dag. Niet later dan eind januari." },
+      { titel: "Bemesten", maanden: [3,4], uitleg: "" },
+      { titel: "Zomersnoei: scheuten 2 bladeren na de tros inkorten", maanden: [6,7], herhaling: "maand", uitleg: "Ranken zonder tros terugknippen tot 1 blad. Zo gaat de energie naar de druiven." },
+      { titel: "Trossen dunnen", maanden: [7], uitleg: "Te volle trossen: een deel van de kleine druifjes wegknippen, dan worden de rest groter." },
+      { titel: "Blad rond de trossen weghalen", maanden: [8], uitleg: "Meer zon en lucht: zoeter en minder schimmel." },
+      { titel: "Oogsten", maanden: [9,10], herhaling: "maand", uitleg: "Proeven: pas oogsten als ze zoet zijn, ze rijpen na het plukken niet meer na." } ] },
+
   // ---------- Kas ----------
   { naam: "Tomaat", latijn: "Solanum lycopersicum", soort: "kas",
     licht: "zon", water: "veel, regelmatig", voeding: "Tomatenmest elke 1–2 weken vanaf de eerste tros",
