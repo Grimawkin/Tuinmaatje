@@ -165,6 +165,16 @@ window.TUIN_BIBLIOTHEEK = [
     taken: [
       { titel: "Zaaien (binnen)", maanden: [4], uitleg: "" },
       { titel: "Toppen en oogsten", maanden: [6,7,8,9], uitleg: "", elkeMaand: true } ] },
+  { naam: "Knoflook", latijn: "Allium sativum", soort: "kas",
+    licht: "zon", water: "weinig; nooit nat laten staan", voeding: "Wat compost bij het planten, verder niet nodig",
+    grond: "los, goed doorlatend", winterhard: "ja", hoogte: "40–60 cm", bloei: [], giftigKat: "ja",
+    notities: "Teen per teen planten, punt omhoog, 3–5 cm diep, 10–15 cm uit elkaar. Herfstplanting geeft de grootste bollen. Vaak buiten in de moestuin in plaats van in de kas.",
+    taken: [
+      { titel: "Tenen planten", maanden: [10,11], uitleg: "Kan ook in februari–maart, maar dan worden de bollen kleiner." },
+      { titel: "Onkruid wieden", maanden: [4,5], herhaling: "maand", uitleg: "Knoflook houdt niet van concurrentie." },
+      { titel: "Bloemstengels wegbreken", maanden: [6], uitleg: "Krullende stengels (bij hardneck-rassen) weghalen: de bol wordt groter. Ze zijn lekker in de wok." },
+      { titel: "Oogsten", maanden: [6,7], uitleg: "Als de onderste helft van het blad geel wordt. Voorzichtig uitsteken, niet trekken." },
+      { titel: "Drogen", maanden: [7], uitleg: "2–3 weken luchtig en droog ophangen, uit de felle zon." } ] },
   { naam: "Aardbei", latijn: "Fragaria × ananassa", soort: "kas",
     licht: "zon", water: "regelmatig", voeding: "Bemesten in maart en na de oogst",
     grond: "humusrijk", winterhard: "ja", hoogte: "20 cm", bloei: [4,5], giftigKat: "nee",
