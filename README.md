@@ -8,6 +8,7 @@ Werkt op iPhone, iPad, Mac en elke laptop, ook zonder internet (achter in de tui
 - **Te doen**: de taken van deze maand, wat is blijven liggen, en een vooruitblik. Filter per persoon.
 - **Kalender**: jaaroverzicht met per maand het aantal taken en wat er bloeit. Tik op een maand voor de lijst.
 - **Planten**: zoeken, filteren per zone, toevoegen uit de bibliotheek (20 planten) of via Claude.
+- **Foto's**: per plant een hoofdfoto en een fotologboek. De app verkleint foto's zelf (± 250 KB per foto), dus de gratis Supabase-opslag van 1 GB is goed voor duizenden foto's.
 - **Zones**: voortuin, achtertuin, kasje (vrij aan te passen; een tweede kas is gewoon een extra zone).
 - **Instellingen**: wie ben jij, personen, koppeling met Supabase, back-up.
 

@@ -86,6 +86,16 @@ dialog::backdrop{background:rgba(20,30,20,.45)}
 .melding{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--tekst);color:#fff;padding:9px 16px;border-radius:999px;font-size:14px;z-index:20;opacity:0;transition:opacity .25s;pointer-events:none}
 .melding.toon{opacity:.95}
 [hidden]{display:none!important}
+.plant .rijfoto{display:flex;gap:12px;align-items:flex-start}
+.plant .rijfoto>div:last-child{flex:1;min-width:0}
+.mini{width:64px;height:64px;border-radius:10px;object-fit:cover;background:var(--licht);flex:none;display:block}
+.hoofdfoto{width:100%;max-height:300px;object-fit:cover;border-radius:12px;background:var(--licht);display:block;margin-top:10px;min-height:120px}
+.fotogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
+.fotogrid figure{margin:0;cursor:pointer}
+.fotogrid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--licht);display:block}
+.fotogrid figcaption{font-size:12px;color:var(--zacht);text-align:center}
+.grootfoto{width:100%;border-radius:12px;background:var(--licht);display:block;min-height:200px}
+.fotoknop{display:inline-block;cursor:pointer}
 details summary{cursor:pointer;color:var(--groen);font-weight:600;margin:8px 0}
 </style>
 </head>
@@ -200,7 +210,8 @@ async function sync(){
       }
       if(data.length < 1000) break; van += 1000;
     }
-    // 2. Dan versturen wat hier gewijzigd is.
+    // 2. Eerst de fotobestanden, dan de items (zodat een ander apparaat de foto altijd kan ophalen).
+    if(fotoWachtrij.length) await uploadFotos();
     const uit = Object.values(wachtrij);
     if(uit.length){
       const { error } = await sb.from("items").upsert(uit.map(i => ({ id:i.id, type:i.type, data:i.data, updated_at:i.updated_at, deleted:i.deleted })));
@@ -220,11 +231,87 @@ function toonStatus(){
   else if(!sessie) el.textContent = "🔑 niet ingelogd";
   else if(syncBezig) el.textContent = "🔄 bezig…";
   else if(syncFout) el.textContent = "⚠️ offline" + (n ? ` (${n} wacht)` : "");
-  else el.textContent = n ? `⏳ ${n} wacht` : "☁️ gesynchroniseerd";
+  else el.textContent = (n || fotoWachtrij.length) ? `⏳ ${n + fotoWachtrij.length} wacht` : "☁️ gesynchroniseerd";
 }
 window.addEventListener("online", planSync);
 document.addEventListener("visibilitychange", () => { if(!document.hidden) planSync(); });
 setInterval(() => { if(!document.hidden) sync(); }, 60000);
+
+/* ============ Foto's ============
+   Een foto is een item {type:"foto", data:{plant, pad, mini, datum, notitie}}.
+   De bestanden zelf staan in IndexedDB op het apparaat en (met koppeling) in Supabase Storage, bucket "fotos". */
+const FOTO_MAX = 1200, MINI_MAX = 320;
+let idb = null;
+function idbOpen(){
+  if(idb) return idb;
+  idb = new Promise((ok, nee) => {
+    try{ const r = indexedDB.open("tuinmaatje", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("fotos");
+      r.onsuccess = () => ok(r.result); r.onerror = () => nee(r.error);
+    }catch(e){ nee(e); }
+  });
+  return idb;
+}
+async function idbDo(modus, fn){ const db = await idbOpen(); return new Promise((ok, nee) => { const tx = db.transaction("fotos", modus); const r = fn(tx.objectStore("fotos")); tx.oncomplete = () => ok(r && r.result); tx.onerror = () => nee(tx.error); }); }
+const blobGet = pad => idbDo("readonly", st => st.get(pad)).catch(() => null);
+const blobZet = (pad, blob) => idbDo("readwrite", st => st.put(blob, pad));
+const blobWeg = pad => idbDo("readwrite", st => st.delete(pad)).catch(() => {});
+
+async function verklein(file, max, kwaliteit){
+  let bron;
+  try{ bron = await createImageBitmap(file); }
+  catch(e){ bron = await new Promise((ok, nee) => { const im = new Image(); im.onload = () => ok(im); im.onerror = nee; im.src = URL.createObjectURL(file); }); }
+  const w = bron.width, h = bron.height, f = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement("canvas"); c.width = Math.round(w*f); c.height = Math.round(h*f);
+  c.getContext("2d").drawImage(bron, 0, 0, c.width, c.height);
+  return new Promise(ok => c.toBlob(ok, "image/jpeg", kwaliteit));
+}
+let fotoWachtrij = lees("fotowachtrij", []);   // paden die nog naar Supabase moeten
+async function fotoToevoegen(plantId, file){
+  const id = uid(), pad = id + ".jpg", mini = id + "-mini.jpg";
+  const [groot, klein] = await Promise.all([verklein(file, FOTO_MAX, 0.82), verklein(file, MINI_MAX, 0.75)]);
+  await blobZet(pad, groot); await blobZet(mini, klein);
+  fotoWachtrij.push(pad, mini); schrijf("fotowachtrij", fotoWachtrij);
+  zet("foto", { plant: plantId, pad, mini, datum: dstr(new Date()), notitie:"", kb: Math.round((groot.size + klein.size)/1024) }, id);
+  const p = get(plantId); if(p && !p.data.hoofdfoto) zet("plant", { ...p.data, hoofdfoto: id }, plantId);
+  return id;
+}
+function fotosVan(plantId){ return lijst("foto").filter(f => f.data.plant === plantId).sort((a,b) => (b.data.datum||"").localeCompare(a.data.datum||"") || b.updated_at.localeCompare(a.updated_at)); }
+function hoofdfoto(p){ const h = p.data.hoofdfoto && get(p.data.hoofdfoto); return h || fotosVan(p.id)[0] || null; }
+async function fotoWis(id){
+  const f = get(id); if(!f) return;
+  wis(id);
+  const p = get(f.data.plant); if(p && p.data.hoofdfoto === id){ const rest = fotosVan(p.id); zet("plant", { ...p.data, hoofdfoto: rest[0] ? rest[0].id : "" }, p.id); }
+  for(const pad of [f.data.pad, f.data.mini]){ blobWeg(pad); fotoUrls.delete(pad); fotoWachtrij = fotoWachtrij.filter(x => x !== pad); }
+  schrijf("fotowachtrij", fotoWachtrij);
+  if(sb && sessie) sb.storage.from("fotos").remove([f.data.pad, f.data.mini]).catch(() => {});
+}
+async function uploadFotos(){
+  for(const pad of [...fotoWachtrij]){
+    const blob = await blobGet(pad);
+    if(blob){ const { error } = await sb.storage.from("fotos").upload(pad, blob, { upsert:true, contentType:"image/jpeg" }); if(error) throw new Error("Foto uploaden: " + error.message); }
+    fotoWachtrij = fotoWachtrij.filter(x => x !== pad); schrijf("fotowachtrij", fotoWachtrij);
+  }
+}
+// Afbeeldingen in de pagina: <img data-foto="pad">; de bron wordt hier opgezocht (apparaat, anders Supabase).
+const fotoUrls = new Map(), bezigMet = new Set();
+async function fotoUrl(pad){
+  if(fotoUrls.has(pad)) return fotoUrls.get(pad);
+  let blob = await blobGet(pad);
+  if(!blob && sb && sessie && !bezigMet.has(pad)){
+    bezigMet.add(pad);
+    try{ const { data } = await sb.storage.from("fotos").download(pad); if(data){ blob = data; await blobZet(pad, data); } } finally { bezigMet.delete(pad); }
+  }
+  if(!blob) return null;
+  const u = URL.createObjectURL(blob); fotoUrls.set(pad, u); return u;
+}
+function laadFotos(root){
+  (root || document).querySelectorAll("img[data-foto]:not([src])").forEach(async img => {
+    const u = await fotoUrl(img.dataset.foto);
+    if(u) img.src = u; else img.alt = "📷";
+  });
+}
+const imgFoto = (pad, cls) => `<img class="${cls}" data-foto="${esc(pad)}" alt="">`;
 
 /* ============ Taken-logica ============ */
 // herhaling: "periode" (één keer in de gekozen maanden), "maand" (elke maand), "week" (elke week van vanaf t/m tot)
@@ -308,7 +395,7 @@ function render(){
   document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("actief", b.dataset.tab === tab));
   const v = { vandaag:vVandaag, kalender:vKalender, planten:vPlanten, zones:vZones, instellingen:vInstellingen }[tab] || vVandaag;
   $("#app").innerHTML = v();
-  toonStatus();
+  toonStatus(); laadFotos($("#app"));
 }
 document.getElementById("nav").addEventListener("click", e => {
   const b = e.target.closest("button[data-tab]"); if(!b) return;
@@ -422,11 +509,12 @@ function vPlanten(){
       <select id="fzone" style="flex:1;min-width:120px"><option value="">Alle zones</option>${zones.map(z => `<option value="${z.id}" ${filterZone===z.id?"selected":""}>${esc(z.data.naam)}</option>`).join("")}</select>
     </div>
     <p class="zacht klein">${pl.length} planten · balkje: <span style="color:#b58a12">■</span> bloei, <span style="color:var(--groen2)">■</span> taken</p>
-    ${pl.length ? pl.map(p => `<div class="kaart plant" data-act="plant" data-id="${p.id}">
+    ${pl.length ? pl.map(p => { const hf = hoofdfoto(p); return `<div class="kaart plant" data-act="plant" data-id="${p.id}"><div class="rijfoto">
+      ${hf ? imgFoto(hf.data.mini, "mini") : `<div class="mini" style="display:flex;align-items:center;justify-content:center;font-size:26px">🌱</div>`}<div>
       <div class="rij tussen"><span class="naam">${esc(p.data.naam)}${p.data.aantal>1 ? ` <span class="zacht">×${p.data.aantal}</span>` : ""}</span>
       <span>${p.data.soort==="kas" ? `<span class="badge kas">kas</span>` : ""}${/^ja/.test(p.data.giftigKat||"") ? `<span class="badge gif" title="Giftig voor katten">🐈 giftig</span>` : ""}</span></div>
       <div class="zacht klein">${[p.data.latijn ? "<i>"+esc(p.data.latijn)+"</i>" : "", p.data.zone ? "📍 "+esc(zoneNaam(p.data.zone)) : "", p.data.licht ? "☀️ "+esc(p.data.licht) : "", p.data.water ? "💧 "+esc(p.data.water) : ""].filter(Boolean).join(" · ")}</div>
-      ${mbalk(p)}</div>`).join("") : `<div class="leeg">${lijst("plant").length ? "Niets gevonden." : "Nog geen planten. Voeg je eerste plant toe; kies uit de bibliotheek, dan staat de verzorging er meteen bij."}</div>`}`;
+      ${mbalk(p)}</div></div></div>`; }).join("") : `<div class="leeg">${lijst("plant").length ? "Niets gevonden." : "Nog geen planten. Voeg je eerste plant toe; kies uit de bibliotheek, dan staat de verzorging er meteen bij."}</div>`}`;
 }
 
 function vZones(){
@@ -455,6 +543,7 @@ function vInstellingen(){
         : `<label>E-mail</label><input id="email" type="email" autocomplete="username"><label>Wachtwoord</label><input id="ww" type="password" autocomplete="current-password"><p><button class="knop" data-act="inloggen">Inloggen</button></p>`) : ""}
       ${syncFout ? `<p class="klein" style="color:var(--rood)">${esc(syncFout)}</p>` : ""}</div>
     <div class="kaart"><h2 style="margin-top:0">Back-up</h2>
+      <p class="zacht klein">De back-up bevat planten, taken en zones, maar geen foto's. Die staan met de koppeling veilig in Supabase.</p>
       <div class="rij"><button class="knop licht klein" data-act="export">Exporteren (JSON)</button>
       <label class="knop licht klein" style="margin:0;color:var(--groen)">Importeren<input type="file" id="importbestand" accept=".json" style="display:none"></label></div></div>
     <p class="zacht klein">Tuinmaatje versie 1 · ${Object.keys(items).length} items opgeslagen</p>`;
@@ -471,16 +560,38 @@ dlg.addEventListener("click", e => { const s = e.target.closest(".mkeus span"); 
 function toonPlant(id){
   const p = get(id); if(!p) return;
   const d = p.data, r = (k,v) => v ? `<div><span class="zacht klein">${k}</span><br>${esc(v)}</div>` : "";
+  const fotos = fotosVan(id), hf = hoofdfoto(p);
   dlg.innerHTML = `<div class="dlgkop"><b>${esc(d.naam)}</b><button class="knop licht klein" data-act="plantbewerk" data-id="${id}">Bewerken</button><button class="knop licht klein" data-act="sluit">✕</button></div>
   <div class="dlgbody">
+    ${hf ? `<div data-act="fotogroot" data-id="${hf.id}" style="cursor:zoom-in">${imgFoto(hf.data.pad, "hoofdfoto")}</div>` : ""}
     ${d.latijn ? `<p class="zacht"><i>${esc(d.latijn)}</i></p>` : ""}
     <div class="twee" style="gap:10px">${r("📍 Zone", zoneNaam(d.zone))}${r("Aantal", d.aantal>1 ? String(d.aantal) : "")}${r("☀️ Licht", d.licht)}${r("💧 Water", d.water)}${r("🧪 Voeding", d.voeding)}${r("🪨 Grond", d.grond)}${r("❄️ Winterhard", d.winterhard)}${r("📏 Hoogte", d.hoogte)}${r("🐈 Giftig voor katten", d.giftigKat)}${r("🗓️ Geplant", d.geplant)}${r("🌸 Bloei", (d.bloei||[]).map(m=>MKORT[m-1]).join(", "))}</div>
     ${mbalk(p)}
     ${d.notities ? `<h3>Notities</h3><p>${esc(d.notities)}</p>` : ""}
     <h3>Verzorging door het jaar</h3>
     ${(d.taken||[]).length ? (d.taken||[]).map(t => `<div class="kaart"><b>${esc(t.titel)}</b> <span class="zacht klein">${herhTekst(t)}${t.wie ? " · "+esc(t.wie) : ""}</span>${t.uitleg ? `<div class="klein">${esc(t.uitleg)}</div>` : ""}</div>`).join("") : `<p class="zacht">Geen taken.</p>`}
+    <h3>Fotologboek${fotos.length ? ` (${fotos.length})` : ""}</h3>
+    <label class="knop licht klein fotoknop" style="margin:0 0 10px;color:var(--groen)">📷 Foto toevoegen<input type="file" accept="image/*" class="fotoinput" data-plant="${id}" style="display:none"></label>
+    ${fotos.length ? `<div class="fotogrid">${fotos.map(f => `<figure data-act="fotogroot" data-id="${f.id}">${imgFoto(f.data.mini, "")}<figcaption>${dmooi(f.data.datum, true)}</figcaption></figure>`).join("")}</div>` : `<p class="zacht klein">Nog geen foto's. Maak er eentje per seizoen, dan zie je hoe de plant groeit.</p>`}
   </div>`;
   if(!dlg.open) dlg.showModal();
+  laadFotos(dlg);
+}
+function toonFoto(id){
+  const f = get(id); if(!f) return;
+  const p = get(f.data.plant), isHoofd = p && hoofdfoto(p) && hoofdfoto(p).id === id;
+  dlg.innerHTML = `<div class="dlgkop"><b>${p ? esc(p.data.naam) : "Foto"}</b><button class="knop licht klein" data-act="plant" data-id="${f.data.plant}">← Terug</button></div>
+  <div class="dlgbody" id="fform">
+    <div style="margin-top:12px">${imgFoto(f.data.pad, "grootfoto")}</div>
+    <div class="twee"><div><label>Datum</label><input type="date" data-v="datum" value="${esc(f.data.datum||"")}"></div><div></div></div>
+    <label>Notitie</label><input data-v="notitie" value="${esc(f.data.notitie||"")}" placeholder="bijv. eerste bloemen">
+    <div class="rij" style="margin-top:12px">
+      <button class="knop klein" data-act="fotoopslaan" data-id="${id}">Opslaan</button>
+      ${isHoofd ? `<span class="badge">hoofdfoto</span>` : `<button class="knop licht klein" data-act="fotohoofd" data-id="${id}">Maak hoofdfoto</button>`}
+      <button class="knop rood klein" data-act="fotoweg" data-id="${id}">Verwijderen</button>
+    </div>
+  </div>`;
+  laadFotos(dlg);
 }
 
 function herhVelden(attr, t, mkNaam){
@@ -657,7 +768,11 @@ document.addEventListener("click", async e => {
       if(concept.soort === "kas" && !concept.zone){ const k = lijst("zone").find(z => z.data.type==="kas"); if(k) concept.zone = k.id; }
       const it = zet("plant", concept, ds.id || undefined);
       dlg.close(); concept = null; render(); melding("Plant opgeslagen"); toonPlant(it.id); break; }
-    case "plantweg": if(zeker(el, "Deze plant en zijn taken verwijderen? Klik nogmaals")){ wis(ds.id); dlg.close(); render(); } break;
+    case "fotogroot": toonFoto(ds.id); break;
+    case "fotohoofd": { const f = get(ds.id), p = f && get(f.data.plant); if(p){ zet("plant", { ...p.data, hoofdfoto: f.id }, p.id); render(); toonFoto(f.id); } break; }
+    case "fotoopslaan": { const f = get(ds.id); if(f){ zet("foto", { ...f.data, ...formData("#fform") }, f.id); toonPlant(f.data.plant); render(); } break; }
+    case "fotoweg": if(zeker(el, "Foto verwijderen? Klik nogmaals")){ const f = get(ds.id); await fotoWis(ds.id); toonPlant(f.data.plant); render(); } break;
+    case "plantweg": if(zeker(el, "Deze plant, zijn taken en foto's verwijderen? Klik nogmaals")){ for(const f of fotosVan(ds.id)) await fotoWis(f.id); wis(ds.id); dlg.close(); render(); } break;
     case "nieuwezone": zoneForm(null); break;
     case "zonebewerk": zoneForm(ds.id); break;
     case "zoneopslaan": { const d = formData("#zform"); d.volgorde = ds.id && get(ds.id) ? get(ds.id).data.volgorde : 50; if(!d.naam){ melding("Geef de zone een naam"); break; } zet("zone", d, ds.id || undefined); dlg.close(); render(); break; }
@@ -691,6 +806,12 @@ document.addEventListener("change", async e => {
   if(t.matches(".herhkeus")){ const h = t.closest(".herh"); h.querySelector(".alsmaand").hidden = t.value === "week"; h.querySelector(".alsweek").hidden = t.value !== "week";
     const em = dlg.querySelector(".alsniettweek"); if(em) em.hidden = t.value === "week"; }
   if(t.id === "fzone"){ filterZone = t.value; render(); }
+  if(t.matches(".fotoinput") && t.files[0]){
+    const plant = t.dataset.plant; melding("Foto verkleinen…");
+    try{ await fotoToevoegen(plant, t.files[0]); melding("Foto toegevoegd"); }
+    catch(err){ melding("Foto toevoegen mislukte"); }
+    toonPlant(plant); render();
+  }
   if(t.id === "importbestand" && t.files[0]){
     try{
       const j = JSON.parse(await t.files[0].text());

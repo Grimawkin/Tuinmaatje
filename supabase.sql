@@ -40,3 +40,18 @@ create policy "ingelogd wijzigen" on public.items
   for update to authenticated using (true) with check (true);
 
 -- Niemand verwijdert echt: de app markeert items als deleted.
+
+-- ===== Foto's (Supabase Storage) =====
+-- Bucket "fotos": privé, max 2 MB per bestand, alleen JPEG (de app verkleint foto's zelf).
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('fotos', 'fotos', false, 2097152, array['image/jpeg'])
+on conflict (id) do nothing;
+
+drop policy if exists "fotos lezen" on storage.objects;
+create policy "fotos lezen" on storage.objects for select to authenticated using (bucket_id = 'fotos');
+drop policy if exists "fotos uploaden" on storage.objects;
+create policy "fotos uploaden" on storage.objects for insert to authenticated with check (bucket_id = 'fotos');
+drop policy if exists "fotos wijzigen" on storage.objects;
+create policy "fotos wijzigen" on storage.objects for update to authenticated using (bucket_id = 'fotos') with check (bucket_id = 'fotos');
+drop policy if exists "fotos verwijderen" on storage.objects;
+create policy "fotos verwijderen" on storage.objects for delete to authenticated using (bucket_id = 'fotos');
