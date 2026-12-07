@@ -116,13 +116,14 @@ details summary{cursor:pointer;color:var(--groen);font-weight:600;margin:8px 0}
 <dialog id="dlg"></dialog>
 <div class="melding" id="melding"></div>
 
-<script src="bibliotheek.js?v=1.13"></script>
+<script src="bibliotheek.js?v=1.14"></script>
 <script>
 "use strict";
 /* ============ Basis ============ */
 // Versie: ophogen bij elke wijziging, samen met CACHE in sw.js
-const VERSIE = "1.13";
+const VERSIE = "1.14";
 const WIJZIGINGEN = [
+  ["1.14", "7 dec 2026", "Weer met waarschuwingen (nachtvorst, regen, droogte, hitte, storm), eerste nachtvorst automatisch in het dagboek, en weerrecords."],
   ["1.13", "7 dec 2026", "Tuindagboek (eigen tabblad, met foto's), ras per plant, en planten archiveren (dood, weggehaald, afgeoogst) in plaats van verwijderen."],
   ["1.12", "7 dec 2026", "Zaai- en plantdatum per plant: verspenen, uitplanten en eerste oogst rekenen vanaf die datum. Afvinken van 'zaaien' vult de datum zelf in."],
   ["1.11", "7 dec 2026", "Winterprei toegevoegd aan de bibliotheek."],
@@ -253,7 +254,7 @@ function toonStatus(){
   else el.textContent = (n || fotoWachtrij.length) ? `⏳ ${n + fotoWachtrij.length} wacht` : "☁️ gesynchroniseerd";
 }
 window.addEventListener("online", planSync);
-document.addEventListener("visibilitychange", () => { if(!document.hidden) planSync(); });
+document.addEventListener("visibilitychange", () => { if(!document.hidden){ planSync(); haalWeer(); } });
 setInterval(() => { if(!document.hidden) sync(); }, 60000);
 
 /* ============ Foto's ============
@@ -335,6 +336,98 @@ function laadFotos(root){
   });
 }
 const imgFoto = (pad, cls) => `<img class="${cls}" data-foto="${esc(pad)}" alt="">`;
+
+/* ============ Weer (Open-Meteo, gratis, zonder account) ============ */
+const WEER_STD = { lat: 52.46583, lon: 5.89167 };   // Oosterwolde (Gelderland)
+let weer = lees("weer", null), weerBezig = false, weerFout = "";
+async function haalWeer(forceer){
+  if(inst.weerUit || weerBezig) return;
+  if(!forceer && weer && Date.now() - weer.t < 3 * 3600e3){ verwerkWeer(); return; }
+  weerBezig = true;
+  const lat = inst.lat ?? WEER_STD.lat, lon = inst.lon ?? WEER_STD.lon;
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+    `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_gusts_10m_max,weather_code&timezone=Europe%2FAmsterdam&past_days=92&forecast_days=4`;
+  try{
+    const r = await fetch(url), j = await r.json();
+    if(j.error || !j.daily) throw new Error(j.reason || "geen gegevens");
+    const d = j.daily;
+    weer = { t: Date.now(), lat, lon, daily: { time:d.time, tmax:d.temperature_2m_max, tmin:d.temperature_2m_min, regen:d.precipitation_sum, wind:d.wind_gusts_10m_max, code:d.weather_code } };
+    schrijf("weer", weer); weerFout = "";
+  }catch(e){ weerFout = "Weer ophalen lukte niet" + (e && e.message ? ": " + e.message : ""); }
+  weerBezig = false;
+  verwerkWeer();
+  if(["vandaag","dagboek","instellingen"].includes(tab)) render();
+}
+const graden = v => v == null ? "?" : (Math.round(v * 10) / 10).toLocaleString("nl-NL") + " °C";
+function weerIcoon(c){ return c == null ? "" : c === 0 ? "☀️" : c <= 2 ? "🌤️" : c === 3 ? "☁️" : c <= 48 ? "🌫️" : c <= 57 ? "🌦️" : c <= 67 ? "🌧️" : c <= 77 ? "🌨️" : c <= 82 ? "🌧️" : c <= 86 ? "🌨️" : "⛈️"; }
+const dagNaam = s => { const [j,m,d] = s.split("-").map(Number); return ["zo","ma","di","wo","do","vr","za"][new Date(j, m-1, d).getDay()]; };
+// Afgelopen dagen (geen voorspelling) gebruiken voor records en de eerste nachtvorst.
+function verwerkWeer(){
+  if(!weer || !weer.daily) return;
+  const w = weer.daily, vandaag = dstr(new Date());
+  const dagen = w.time.map((t, i) => ({ t, tmax: w.tmax[i], tmin: w.tmin[i], regen: w.regen[i], wind: w.wind[i] })).filter(x => x.t < vandaag && x.tmin != null);
+  if(!dagen.length) return;
+  // --- records
+  const oud = get("weer-records"), r = JSON.parse(JSON.stringify(oud ? oud.data : { sinds: dagen[0].t, alle: {}, jaren: {} }));
+  let veranderd = !oud;
+  if(dagen[0].t < r.sinds){ r.sinds = dagen[0].t; veranderd = true; }
+  const bij = (doel, k, v, t, hoger) => { if(v == null) return; const h = doel[k]; if(!h || (hoger ? v > h.v : v < h.v)){ doel[k] = { v, d: t }; veranderd = true; } };
+  for(const x of dagen){
+    const jr = r.jaren[x.t.slice(0,4)] ||= {};
+    for(const doel of [r.alle, jr]){ bij(doel, "hoog", x.tmax, x.t, true); bij(doel, "laag", x.tmin, x.t, false); bij(doel, "regen", x.regen, x.t, true); bij(doel, "wind", x.wind, x.t, true); }
+  }
+  if(veranderd) zet("weer", r, "weer-records");
+  // --- eerste nachtvorst per winter (seizoen loopt van 1 juli tot 30 juni)
+  for(const x of dagen){
+    if(x.tmin >= 0) continue;
+    const [j, m] = x.t.split("-").map(Number), seizoen = m >= 7 ? j : j - 1, id = `auto-vorst-${seizoen}`;
+    const bestaand = items[id];
+    if(bestaand && (bestaand.deleted || bestaand.data.datum <= x.t)) continue;   // al genoteerd (of door jullie verwijderd)
+    zet("notitie", { datum: x.t, zone: "", plant: "", auto: "vorst", tekst: `❄️ Eerste nachtvorst van de winter ${seizoen}–${seizoen + 1}: ${graden(x.tmin)}.` }, id);
+  }
+}
+function weerKaart(){
+  if(inst.weerUit) return "";
+  if(!weer || !weer.daily) return weerFout ? `<div class="kaart zacht klein">🌦️ ${esc(weerFout)}</div>` : "";
+  const w = weer.daily, vandaag = dstr(new Date()), i0 = w.time.indexOf(vandaag);
+  if(i0 < 0) return "";
+  const idx = [0,1,2,3].map(k => i0 + k).filter(i => i < w.time.length);
+  const mooi = i => i === i0 ? "vandaag" : i === i0 + 1 ? "morgen" : dagNaam(w.time[i]) + " " + dmooi(w.time[i]);
+  const m = new Date().getMonth() + 1, tips = [];
+  const vorst = idx.find(i => w.tmin[i] < 0), grond = idx.find(i => w.tmin[i] >= 0 && w.tmin[i] < 2.5);
+  const gevoelig = lijst("plant").filter(p => actief(p) && /^nee/i.test(p.data.winterhard || "")).map(p => p.data.naam);
+  if(vorst != null) tips.push(`❄️ <b>Nachtvorst ${mooi(vorst)}</b> (${graden(w.tmin[vorst])}). Vorstgevoelige kuipplanten binnen, kas dicht${gevoelig.length ? `; let op: ${esc([...new Set(gevoelig)].slice(0,4).join(", "))}` : ""}.`);
+  else if(grond != null && m >= 3 && m <= 5) tips.push(`🌡️ Kans op grondvorst ${mooi(grond)} (${graden(w.tmin[grond])}): jonge plantjes buiten afdekken.`);
+  const regenNu = (w.regen[i0 - 1] || 0) + (w.regen[i0] || 0);
+  if(m >= 4 && m <= 9 && regenNu >= 5) tips.push(`💧 ${Math.round(regenNu)} mm regen gisteren en vandaag: water geven kan vandaag overgeslagen worden.`);
+  const droog = [1,2,3,4,5,6,7].reduce((s, k) => s + (w.regen[i0 - k] || 0), 0);
+  if(m >= 5 && m <= 9 && droog < 2 && w.tmax[i0] >= 20) tips.push(`🌵 Al een week vrijwel droog (${droog.toLocaleString("nl-NL")} mm): extra water voor potten, kas en nieuwe aanplant.`);
+  const heet = idx.find(i => w.tmax[i] >= 30);
+  if(heet != null) tips.push(`🔥 <b>Heet ${mooi(heet)}</b> (${graden(w.tmax[heet])}): kas luchten en schaduwen, 's ochtends vroeg water geven, niet bemesten.`);
+  const storm = idx.find(i => w.wind[i] >= 60);
+  if(storm != null) tips.push(`💨 <b>Harde windstoten ${mooi(storm)}</b> (${Math.round(w.wind[storm])} km/u): losse spullen vastzetten, klimplanten en kas checken.`);
+  return `<div class="kaart">
+    <div class="rij tussen"><b>Weer</b><span class="zacht klein">${weerBezig ? "bijwerken…" : ""}</span></div>
+    <div style="display:grid;grid-template-columns:repeat(${idx.length},1fr);gap:4px;text-align:center;margin-top:6px">
+      ${idx.map(i => `<div><div class="zacht klein">${i === i0 ? "vandaag" : i === i0 + 1 ? "morgen" : dagNaam(w.time[i])}</div><div style="font-size:22px">${weerIcoon(w.code[i])}</div>
+        <div class="klein"><b>${Math.round(w.tmax[i])}°</b> <span class="zacht">${Math.round(w.tmin[i])}°</span></div>
+        <div class="zacht klein">${w.regen[i] >= 0.5 ? (Math.round(w.regen[i] * 10) / 10).toLocaleString("nl-NL") + " mm" : "droog"}</div></div>`).join("")}
+    </div>
+    ${tips.map(t => `<div class="klein" style="margin-top:8px">${t}</div>`).join("")}
+  </div>`;
+}
+function recordsKaart(){
+  const r = get("weer-records"); if(!r || inst.weerUit) return "";
+  const jr = String(new Date().getFullYear()), dit = r.data.jaren[jr] || {}, a = r.data.alle || {};
+  const rij = (ic, label, k, fmt) => `<tr><td>${ic} ${label}</td><td style="text-align:right">${dit[k] ? `<b>${fmt(dit[k].v)}</b><br><span class="zacht">${dmooi(dit[k].d)}</span>` : "–"}</td><td style="text-align:right">${a[k] ? `<b>${fmt(a[k].v)}</b><br><span class="zacht">${dmooi(a[k].d, true)}</span>` : "–"}</td></tr>`;
+  return `<details class="kaart" style="padding:10px 14px" open><summary style="margin:0">🏆 Weerrecords</summary>
+    <table class="klein" style="width:100%;border-collapse:collapse;margin-top:6px">
+      <tr class="zacht"><td></td><td style="text-align:right">${jr}</td><td style="text-align:right">ooit</td></tr>
+      ${rij("🔥", "Warmste dag", "hoog", graden)}${rij("🥶", "Koudste nacht", "laag", graden)}
+      ${rij("🌧️", "Natste dag", "regen", v => (Math.round(v * 10) / 10).toLocaleString("nl-NL") + " mm")}${rij("💨", "Hardste windstoot", "wind", v => Math.round(v) + " km/u")}
+    </table>
+    <p class="zacht klein" style="margin:6px 0 0">Bijgehouden sinds ${dmooi(r.data.sinds, true)} · gegevens: Open-Meteo</p></details>`;
+}
 
 /* ============ Taken-logica ============ */
 // herhaling: "periode" (één keer in de gekozen maanden), "maand" (elke maand), "week" (elke week van vanaf t/m tot)
@@ -505,7 +598,7 @@ function vVandaag(){
   const straks = filterTaken([...takenVoor(vj, volgende), ...rel.filter(t => t.vanaf > vandaag && t.vanaf.slice(0,7) <= vb)]);
   const ma = maandagVan(d), wk = sorteer(filterTaken(takenWeek(ma))), zo = new Date(ma); zo.setDate(zo.getDate()+6);
   const ikWarn = !inst.ik ? `<div class="kaart zacht">👋 Kies in <b>Instellingen</b> wie je bent, dan zie je bij afgevinkte taken wie het deed.</div>` : "";
-  return `${ikWarn}${wieChips()}
+  return `${ikWarn}${weerKaart()}${wieChips()}
     ${wk.length ? `<h3>Deze week · week ${isoWeek(ma).week} (${ma.getDate()} ${MKORT[ma.getMonth()]} – ${zo.getDate()} ${MKORT[zo.getMonth()]}) · ${wk.filter(t=>t.st.gedaan).length}/${wk.length}</h3><div class="kaart">${wk.map(t => taakRij(t)).join("")}</div>` : ""}
     ${oud.length ? `<h3>Blijven liggen</h3><div class="kaart">${oud.map(t => taakRij(t,{oud:true})).join("")}</div>` : ""}
     <h3>${MAANDEN[m-1]}${deze.length ? ` · ${klaar}/${deze.length} gedaan` : ""}</h3>
@@ -575,11 +668,11 @@ function vDagboek(){
     const pl = x.data.plant && get(x.data.plant), fotos = fotosVan(x.id);
     html += `<div class="kaart" data-act="notitie" data-id="${x.id}" style="cursor:pointer">
       <div class="zacht klein">${[dmooi(x.data.datum), x.data.zone ? "📍 " + esc(zoneNaam(x.data.zone)) : "", pl ? "🌱 " + esc(plantNaam(pl)) : ""].filter(Boolean).join(" · ")}</div>
-      <div style="white-space:pre-wrap">${esc(x.data.tekst)}</div>
+      <div style="white-space:pre-wrap">${esc(x.data.tekst)}${x.data.auto ? ` <span class="badge">automatisch</span>` : ""}</div>
       ${fotos.length ? `<div class="rij" style="margin-top:6px">${fotos.slice(0,4).map(f => imgFoto(f.data.mini, "mini")).join("")}${fotos.length > 4 ? `<span class="zacht">+${fotos.length-4}</span>` : ""}</div>` : ""}
     </div>`;
   }
-  return `<div class="rij"><button class="knop" data-act="nieuwenotitie">+ Notitie</button>
+  return `${recordsKaart()}<div class="rij"><button class="knop" data-act="nieuwenotitie">+ Notitie</button>
       <select id="dbzone" style="flex:1;min-width:120px;width:auto"><option value="">Hele tuin</option>${zones.map(z => `<option value="${z.id}" ${dagboekZone===z.id?"selected":""}>${esc(z.data.naam)}</option>`).join("")}</select></div>
     ${html || `<div class="leeg">Nog niets in het dagboek. Eerste nachtvorst, kas te warm, eerste aardbei: schrijf het op, dan weet je het volgend jaar nog.</div>`}`;
 }
@@ -627,6 +720,12 @@ function vInstellingen(){
       ${inst.sbUrl ? (ingelogd ? `<p>Ingelogd als <b>${esc(sessie.user.email)}</b></p><div class="rij"><button class="knop klein" data-act="syncnu">Nu synchroniseren</button><button class="knop licht klein" data-act="uitloggen">Uitloggen</button></div>`
         : `<label>E-mail</label><input id="email" type="email" autocomplete="username"><label>Wachtwoord</label><input id="ww" type="password" autocomplete="current-password"><p><button class="knop" data-act="inloggen">Inloggen</button></p>`) : ""}
       ${syncFout ? `<p class="klein" style="color:var(--rood)">${esc(syncFout)}</p>` : ""}</div>
+    <div class="kaart"><h2 style="margin-top:0">Weer</h2>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="weeraan" ${inst.weerUit ? "" : "checked"} style="width:auto"> Weer, waarschuwingen en records tonen</label>
+      <div class="twee"><div><label>Breedtegraad</label><input id="weerlat" inputmode="decimal" value="${esc(inst.lat ?? WEER_STD.lat)}"></div><div><label>Lengtegraad</label><input id="weerlon" inputmode="decimal" value="${esc(inst.lon ?? WEER_STD.lon)}"></div></div>
+      <p class="zacht klein">Standaard: Oosterwolde (Gelderland).</p>
+      <div class="rij"><button class="knop licht klein" data-act="bewaarweer">Opslaan</button><button class="knop licht klein" data-act="mijnlocatie">📍 Gebruik mijn locatie</button><button class="knop licht klein" data-act="weernu">Nu vernieuwen</button></div>
+      ${weerFout ? `<p class="klein" style="color:var(--rood)">${esc(weerFout)}</p>` : weer ? `<p class="zacht klein">Bijgewerkt: ${new Date(weer.t).toLocaleString("nl-NL", { dateStyle:"short", timeStyle:"short" })}</p>` : ""}</div>
     <div class="kaart"><h2 style="margin-top:0">Back-up</h2>
       <p class="zacht klein">De back-up bevat planten, taken en zones, maar geen foto's. Die staan met de koppeling veilig in Supabase.</p>
       <div class="rij"><button class="knop licht klein" data-act="export">Exporteren (JSON)</button>
@@ -906,6 +1005,17 @@ document.addEventListener("click", async e => {
       if(concept.soort === "kas" && !concept.zone){ const k = lijst("zone").find(z => z.data.type==="kas"); if(k) concept.zone = k.id; }
       const it = zet("plant", concept, ds.id || undefined);
       dlg.close(); concept = null; render(); melding("Plant opgeslagen"); toonPlant(it.id); break; }
+    case "bewaarweer": {
+      inst.weerUit = !$("#weeraan").checked;
+      const la = parseFloat($("#weerlat").value.replace(",", ".")), lo = parseFloat($("#weerlon").value.replace(",", "."));
+      if(Math.abs(la) <= 90 && Math.abs(lo) <= 180){ inst.lat = la; inst.lon = lo; }
+      bewaarInst(); render(); haalWeer(true); melding("Opgeslagen"); break; }
+    case "mijnlocatie":
+      if(!navigator.geolocation){ melding("Locatie is hier niet beschikbaar"); break; }
+      navigator.geolocation.getCurrentPosition(pos => { inst.lat = +pos.coords.latitude.toFixed(4); inst.lon = +pos.coords.longitude.toFixed(4); bewaarInst(); render(); haalWeer(true); melding("Locatie ingesteld"); },
+        () => melding("Locatie opvragen lukte niet"), { timeout: 10000 });
+      break;
+    case "weernu": haalWeer(true); melding("Weer wordt opgehaald…"); break;
     case "archief": toonArchief = ds.v === "1"; render(); break;
     case "kiesstatus": el.parentElement.querySelectorAll(".chip").forEach(c => c.classList.toggle("aan", c === el)); break;
     case "archiveer": {
@@ -989,7 +1099,7 @@ document.addEventListener("input", e => { if(e.target.id === "zoek"){ zoekPlant 
 /* ============ Start ============ */
 zaai();
 render();
-laadSupabase().then(sync);
+laadSupabase().then(sync).then(() => haalWeer());
 if("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost") ) { navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 </script>
 </body>
