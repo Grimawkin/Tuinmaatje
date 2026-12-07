@@ -13,7 +13,8 @@ self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request, { cache: "no-cache" }).then(r => { const kopie = r.clone(); caches.open(CACHE).then(c => c.put(e.request, kopie)); return r; })
+    // altijd even bij de server checken (navigatie-requests mogen geen opties krijgen, dus dan via de url)
+    fetch(e.request.mode === "navigate" ? e.request.url : e.request, { cache: "no-cache" }).then(r => { const kopie = r.clone(); caches.open(CACHE).then(c => c.put(e.request, kopie)); return r; })
       .catch(() => caches.match(e.request).then(r => r || caches.match("index.html")))
   );
 });

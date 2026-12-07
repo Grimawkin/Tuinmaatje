@@ -843,7 +843,7 @@ document.addEventListener("input", e => { if(e.target.id === "zoek"){ zoekPlant 
 zaai();
 render();
 laadSupabase().then(sync);
-if("serviceWorker" in navigator && location.protocol === "https:" ) { navigator.serviceWorker.register("sw.js").catch(()=>{}); }
+if("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost") ) { navigator.serviceWorker.register("sw.js").catch(()=>{}); }
 </script>
 </body>
 </html>
