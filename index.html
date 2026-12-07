@@ -156,9 +156,18 @@ function zaai(){
 }
 
 /* ---- Supabase ---- */
+// Maak van wat er geplakt is altijd https://<ref>.supabase.co (ook bij een dashboard-link of /rest/v1 erachter)
+function normaliseerUrl(v){
+  v = (v || "").trim();
+  const dash = v.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i);
+  if(dash) return `https://${dash[1]}.supabase.co`;
+  if(v && !/^https?:\/\//.test(v)) v = "https://" + v;
+  try{ return new URL(v).origin; }catch(e){ return v.replace(/\/+$/,""); }
+}
 let sb = null, sessie = null, syncBezig = false, syncFout = "";
 async function laadSupabase(){
   if(!inst.sbUrl || !inst.sbKey) { sb = null; return; }
+  const goed = normaliseerUrl(inst.sbUrl); if(goed !== inst.sbUrl){ inst.sbUrl = goed; bewaarInst(); }
   try{
     const mod = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm");
     sb = mod.createClient(inst.sbUrl, inst.sbKey, { auth:{ persistSession:true, storageKey: LS+"auth" } });
@@ -590,7 +599,7 @@ document.addEventListener("click", async e => {
     case "taakverwijder": if(zeker(el, "Deze taak verwijderen? Klik nogmaals")){ wis(ds.id); dlg.close(); render(); } break;
     case "ik": inst.ik = ds.wie; bewaarInst(); render(); break;
     case "bewaarpersonen": inst.personen = $("#personen").value.split(",").map(s=>s.trim()).filter(Boolean); bewaarInst(); render(); melding("Opgeslagen"); break;
-    case "bewaarsb": inst.sbUrl = $("#sburl").value.trim().replace(/\/$/,""); inst.sbKey = $("#sbkey").value.trim(); bewaarInst(); await laadSupabase(); render(); melding("Koppeling opgeslagen"); break;
+    case "bewaarsb": inst.sbUrl = normaliseerUrl($("#sburl").value); $("#sburl").value = inst.sbUrl; inst.sbKey = $("#sbkey").value.trim(); bewaarInst(); await laadSupabase(); render(); melding("Koppeling opgeslagen"); break;
     case "inloggen": {
       if(!sb){ melding("Supabase niet geladen"); break; }
       const { error } = await sb.auth.signInWithPassword({ email: $("#email").value.trim(), password: $("#ww").value });
