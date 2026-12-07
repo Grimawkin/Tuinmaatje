@@ -115,13 +115,14 @@ details summary{cursor:pointer;color:var(--groen);font-weight:600;margin:8px 0}
 <dialog id="dlg"></dialog>
 <div class="melding" id="melding"></div>
 
-<script src="bibliotheek.js?v=1.11"></script>
+<script src="bibliotheek.js?v=1.12"></script>
 <script>
 "use strict";
 /* ============ Basis ============ */
 // Versie: ophogen bij elke wijziging, samen met CACHE in sw.js
-const VERSIE = "1.11";
+const VERSIE = "1.12";
 const WIJZIGINGEN = [
+  ["1.12", "7 dec 2026", "Zaai- en plantdatum per plant: verspenen, uitplanten en eerste oogst rekenen vanaf die datum. Afvinken van 'zaaien' vult de datum zelf in."],
   ["1.11", "7 dec 2026", "Winterprei toegevoegd aan de bibliotheek."],
   ["1.10", "7 dec 2026", "Knoflook toegevoegd aan de bibliotheek."],
   ["1.9", "7 dec 2026", "Taken verwijderen en bewerken kan nu direct vanuit de takenlijst (tik op een taak)."],
@@ -360,11 +361,27 @@ function herhTekst(t){
   if(h === "week") return "elke week" + (t.vanaf ? " vanaf " + dmooi(t.vanaf, !t.elkJaar) : "") + (t.tot ? " t/m " + dmooi(t.tot, !t.elkJaar) : "") + (t.elkJaar ? " (elk jaar)" : "");
   return (t.maanden||[]).map(m=>MKORT[m-1]).join(", ") + (h === "maand" ? " · elke maand" : "");
 }
+// Zaai- en plantdatum van een plant. Is alleen de zaaidatum bekend, dan wordt de plantdatum geschat met pootNa.
+function plusDagen(s, n){ const [j,m,d] = s.split("-").map(Number); return dstr(new Date(j, m-1, d + n)); }
+function ankers(p){
+  const zaai = p.data.gezaaid || "", echtPoot = p.data.gepoot || "";
+  const poot = echtPoot || (zaai && +p.data.pootNa ? plusDagen(zaai, +p.data.pootNa) : "");
+  return { zaai, poot, pootGeschat: !echtPoot && !!poot, echt: { zaai, poot: echtPoot } };
+}
 function alleTaken(){
   const uit = [];
   for(const p of lijst("plant")){
+    const a = ankers(p);
     for(const t of (p.data.taken || [])){
-      uit.push({ key:`p:${p.id}:${t.id}`, titel:t.titel, uitleg:t.uitleg, ...herhInfo(t), plant:p, zone:p.data.zone, wie:t.wie||"" });
+      const basis = { key:`p:${p.id}:${t.id}`, titel:t.titel, uitleg:t.uitleg, plant:p, zone:p.data.zone, wie:t.wie||"", vervalt:t.vervalt||"" };
+      if(t.vervalt && a.echt[t.vervalt]) continue;                       // al gezaaid / al geplant: klaar
+      if(t.rel && t.rel.anker && a[t.rel.anker]){                        // gekoppeld aan een datum
+        const van = +t.rel.van || 0, tot = t.rel.tot != null && t.rel.tot !== "" ? +t.rel.tot : van + 14;
+        uit.push({ ...basis, herhaling:"rel", maanden:[], vanaf: plusDagen(a[t.rel.anker], van), tot: plusDagen(a[t.rel.anker], Math.max(van, tot)),
+          geschat: t.rel.anker === "poot" && a.pootGeschat, anker: t.rel.anker });
+        continue;
+      }
+      uit.push({ ...basis, ...herhInfo(t) });
     }
   }
   for(const t of lijst("taak")) uit.push({ key:`t:${t.id}`, titel:t.data.titel, uitleg:t.data.uitleg, ...herhInfo(t.data), eenmalig:t.data.eenmalig||0, zone:t.data.zone, wie:t.data.wie||"", taak:t });
@@ -397,6 +414,8 @@ function takenWeek(ma){
   const wk = wkId(ma);
   return alleTaken().filter(t => t.herhaling === "week" && weekActief(t, ma)).map(t => { const s = get(`s|${t.key}|${wk}`); return { ...t, wk, st: s ? s.data : {} }; });
 }
+function relTaken(){ return alleTaken().filter(t => t.herhaling === "rel").map(t => { const rid = "R" + t.vanaf, s = get(`s|${t.key}|${rid}`); return { ...t, wk: rid, st: s ? s.data : {} }; }); }
+function relInMaand(j, m){ const a = `${j}-${String(m).padStart(2,"0")}-01`, b = `${j}-${String(m).padStart(2,"0")}-31`; return relTaken().filter(t => t.vanaf <= b && t.tot >= a); }
 function zetStatusW(key, wk, wijz){ const id = `s|${key}|${wk}`, oud = get(id); zet("status", { ...(oud ? oud.data : {}), ...wijz, key, week:wk }, id); }
 function wekenInMaand(j, m){ const uit = []; let ma = maandagVan(new Date(j, m-1, 1)); while(ma.getFullYear()*12+ma.getMonth() <= j*12+m-1){ uit.push(new Date(ma)); ma.setDate(ma.getDate()+7); } return uit; }
 function weektakenInMaand(j, m){ const k = new Map(); for(const ma of wekenInMaand(j, m)) for(const t of takenWeek(ma)) k.set(t.key, t); return [...k.values()]; }
@@ -431,7 +450,7 @@ function taakRij(t, opts={}){
   const zn = zoneNaam(t.zone);
   const sub = [ t.plant ? "🌱 " + esc(t.plant.data.naam) : "", zn ? (isKas(t.zone) ? "🏠 " : "📍 ") + esc(zn) : "",
     opts.oud ? `<span class="badge oud">${MKORT[t.maand-1]}</span>` : "",
-    t.wk && t.tot ? `t/m ${dmooi(t.tot)}` : "",
+    t.herhaling === "rel" ? `📆 ${dmooi(t.vanaf)} – ${dmooi(t.tot)}${t.geschat ? " (geschat)" : ""}` : t.wk && t.tot ? `t/m ${dmooi(t.tot)}` : "",
     t.st.gedaan ? `✓ ${esc(t.st.door||"")}` : "", t.st.overgeslagen ? "overgeslagen" : "" ].filter(Boolean).join(" · ");
   const d = t.wk ? `data-key="${esc(t.key)}" data-w="${t.wk}"` : `data-key="${esc(t.key)}" data-j="${t.jaar}" data-m="${t.maand}"`;
   return `<div class="${kl}">
@@ -442,7 +461,7 @@ function taakRij(t, opts={}){
       <div class="uitleg">${t.uitleg ? esc(t.uitleg) + "<br>" : ""}
         <div class="rij" style="margin-top:6px">
           <select data-act="wie" ${d}><option value="">— wie? —</option>${inst.personen.map(p => `<option ${p===wie?"selected":""}>${esc(p)}</option>`).join("")}</select>
-          <button class="knop licht klein" data-act="overslaan" ${d}>${t.st.overgeslagen ? "Toch doen" : t.wk ? "Overslaan deze week" : "Overslaan dit jaar"}</button>
+          <button class="knop licht klein" data-act="overslaan" ${d}>${t.st.overgeslagen ? "Toch doen" : t.herhaling === "rel" ? "Overslaan" : t.wk ? "Overslaan deze week" : "Overslaan dit jaar"}</button>
           ${t.plant ? `<button class="knop licht klein" data-act="plant" data-id="${t.plant.id}">Plant bekijken</button><button class="knop licht klein" data-act="plantbewerk" data-id="${t.plant.id}">Taak bewerken</button>` : ""}
           ${t.taak ? `<button class="knop licht klein" data-act="taakbewerk" data-id="${t.taak.id}">Taak bewerken</button>` : ""}
           <button class="knop rood klein" data-act="taakwegrij" data-key="${esc(t.key)}">Taak verwijderen</button>
@@ -470,11 +489,14 @@ function vVandaag(){
       oud.push(t);
     }
   }
+  const vandaag = dstr(d), rel = relTaken();
+  oud.push(...rel.filter(t => t.tot < vandaag && t.tot >= plusDagen(vandaag, -45) && !t.st.gedaan && !t.st.overgeslagen));
   oud = filterTaken(oud);
-  const deze = sorteer(filterTaken(takenVoor(j, m)));
+  const deze = sorteer(filterTaken([...takenVoor(j, m), ...rel.filter(t => t.vanaf <= vandaag && t.tot >= vandaag)]));
   const klaar = deze.filter(t => t.st.gedaan).length;
   let volgende = m+1, vj = j; if(volgende>12){ volgende=1; vj++; }
-  const straks = filterTaken(takenVoor(vj, volgende));
+  const vb = `${vj}-${String(volgende).padStart(2,"0")}`;
+  const straks = filterTaken([...takenVoor(vj, volgende), ...rel.filter(t => t.vanaf > vandaag && t.vanaf.slice(0,7) <= vb)]);
   const ma = maandagVan(d), wk = sorteer(filterTaken(takenWeek(ma))), zo = new Date(ma); zo.setDate(zo.getDate()+6);
   const ikWarn = !inst.ik ? `<div class="kaart zacht">👋 Kies in <b>Instellingen</b> wie je bent, dan zie je bij afgevinkte taken wie het deed.</div>` : "";
   return `${ikWarn}${wieChips()}
@@ -482,12 +504,12 @@ function vVandaag(){
     ${oud.length ? `<h3>Blijven liggen</h3><div class="kaart">${oud.map(t => taakRij(t,{oud:true})).join("")}</div>` : ""}
     <h3>${MAANDEN[m-1]}${deze.length ? ` · ${klaar}/${deze.length} gedaan` : ""}</h3>
     <div class="kaart">${deze.length ? deze.map(t => taakRij(t)).join("") : `<div class="leeg">Niks te doen deze maand. Lekker in de tuin zitten dan.</div>`}</div>
-    ${straks.length ? `<details><summary>Vooruitblik ${MAANDEN[volgende-1]} (${straks.length})</summary><div class="kaart">${straks.map(t => `<div class="taak"><div class="midden"><div class="titel">${esc(t.titel)}</div><div class="sub">${t.plant ? "🌱 "+esc(t.plant.data.naam) : ""}</div></div></div>`).join("")}</div></details>` : ""}`;
+    ${straks.length ? `<details><summary>Vooruitblik ${MAANDEN[volgende-1]} (${straks.length})</summary><div class="kaart">${straks.map(t => `<div class="taak"><div class="midden"><div class="titel">${esc(t.titel)}</div><div class="sub">${[t.plant ? "🌱 "+esc(t.plant.data.naam) : "", t.herhaling === "rel" ? "vanaf " + dmooi(t.vanaf) + (t.geschat ? " (geschat)" : "") : ""].filter(Boolean).join(" · ")}</div></div></div>`).join("")}</div></details>` : ""}`;
 }
 
 function vKalender(){
   if(kalMaand){
-    const t = sorteer(filterTaken(takenVoor(kalJaar, kalMaand)));
+    const t = sorteer(filterTaken([...takenVoor(kalJaar, kalMaand), ...relInMaand(kalJaar, kalMaand)]));
     return `<div class="rij tussen"><button class="knop licht" data-act="kalterug">← Jaaroverzicht</button><b>${MAANDEN[kalMaand-1]} ${kalJaar}</b></div>
       ${wieChips()}<div class="kaart">${t.length ? t.map(x => taakRij(x)).join("") : `<div class="leeg">Geen maandtaken.</div>`}</div>
       ${(() => { const w = filterTaken(weektakenInMaand(kalJaar, kalMaand)); return w.length ? `<h3>Elke week</h3><div class="kaart">${w.map(x => `<div class="taak"><div class="midden"><div class="titel">${esc(x.titel)}</div><div class="sub">${[x.plant ? "🌱 "+esc(x.plant.data.naam) : "", herhTekst(x)].filter(Boolean).join(" · ")}</div></div></div>`).join("")}</div><p class="zacht klein">Wekelijkse taken vink je af onder <b>Te doen</b>, per week.</p>` : ""; })()}
@@ -498,7 +520,7 @@ function vKalender(){
   return `<div class="rij tussen"><button class="knop licht klein" data-act="jaar" data-d="-1">◀</button><b>${kalJaar}</b><button class="knop licht klein" data-act="jaar" data-d="1">▶</button></div>
     ${wieChips()}
     <div class="maanden">${MAANDEN.map((naam, i) => {
-      const m = i+1, t = filterTaken(takenVoor(kalJaar, m)), g = t.filter(x => x.st.gedaan || x.st.overgeslagen).length;
+      const m = i+1, t = filterTaken([...takenVoor(kalJaar, m), ...relInMaand(kalJaar, m)]), g = t.filter(x => x.st.gedaan || x.st.overgeslagen).length;
       const b = bloei(m);
       const isNu = kalJaar===d.getFullYear() && m===d.getMonth()+1;
       return `<div class="maand ${isNu?"nu":""}" data-act="maand" data-m="${m}">
@@ -586,6 +608,11 @@ function toonPlant(id){
     ${d.latijn ? `<p class="zacht"><i>${esc(d.latijn)}</i></p>` : ""}
     <div class="twee" style="gap:10px">${r("📍 Zone", zoneNaam(d.zone))}${r("Aantal", d.aantal>1 ? String(d.aantal) : "")}${r("☀️ Licht", d.licht)}${r("💧 Water", d.water)}${r("🧪 Voeding", d.voeding)}${r("🪨 Grond", d.grond)}${r("❄️ Winterhard", d.winterhard)}${r("📏 Hoogte", d.hoogte)}${r("🐈 Giftig voor katten", d.giftigKat)}${r("🗓️ Geplant", d.geplant)}${r("🌸 Bloei", (d.bloei||[]).map(m=>MKORT[m-1]).join(", "))}</div>
     ${mbalk(p)}
+    ${(() => { const a = ankers(p); if(!a.zaai && !a.poot) return ""; const rt = relTaken().filter(t => t.plant && t.plant.id === id).sort((x,y) => x.vanaf.localeCompare(y.vanaf));
+      return `<h3>Verloop</h3><div class="kaart klein">
+        ${a.zaai ? `<div>🌰 Gezaaid: <b>${dmooi(a.zaai, true)}</b></div>` : ""}
+        ${a.poot ? `<div>🌱 Uitgeplant: <b>${dmooi(a.poot, true)}</b>${a.pootGeschat ? " (verwacht)" : ""}</div>` : ""}
+        ${rt.map(t => `<div>${t.st.gedaan ? "✅" : "▫️"} ${esc(t.titel)}: ${dmooi(t.vanaf)} – ${dmooi(t.tot)}${t.geschat ? " (geschat)" : ""}</div>`).join("")}</div>`; })()}
     ${d.notities ? `<h3>Notities</h3><p>${esc(d.notities)}</p>` : ""}
     <h3>Verzorging door het jaar</h3>
     ${(d.taken||[]).length ? (d.taken||[]).map(t => `<div class="kaart"><b>${esc(t.titel)}</b> <span class="zacht klein">${herhTekst(t)}${t.wie ? " · "+esc(t.wie) : ""}</span>${t.uitleg ? `<div class="klein">${esc(t.uitleg)}</div>` : ""}</div>`).join("") : `<p class="zacht">Geen taken.</p>`}
@@ -630,7 +657,21 @@ function herhVelden(attr, t, mkNaam){
     </div>
   </div>`;
 }
+function relVelden(t){
+  const r = t.rel || {};
+  return `<details ${t.rel || t.vervalt ? "open" : ""} style="margin-top:6px"><summary class="klein">Koppelen aan zaai- of plantdatum</summary>
+    <div class="twee"><div><label>Rekenen vanaf</label><select data-t="relAnker"><option value="">— niet koppelen —</option><option value="zaai" ${r.anker==="zaai"?"selected":""}>zaaidatum</option><option value="poot" ${r.anker==="poot"?"selected":""}>uitplant-/pootdatum</option></select></div>
+    <div><label>Deze taak ís het…</label><select data-t="vervalt"><option value="">—</option><option value="zaai" ${t.vervalt==="zaai"?"selected":""}>zaaien</option><option value="poot" ${t.vervalt==="poot"?"selected":""}>uitplanten / poten</option></select></div></div>
+    <div class="twee"><div><label>Van … dagen erna</label><input type="number" min="0" data-t="relVan" value="${esc(r.van??"")}"></div><div><label>Tot … dagen erna</label><input type="number" min="0" data-t="relTot" value="${esc(r.tot??"")}"></div></div>
+    <p class="zacht klein">Is de datum bij de plant ingevuld, dan geldt deze periode in plaats van de maanden. Een taak die het zaaien of uitplanten ís, verdwijnt zodra die datum bekend is.</p></details>`;
+}
 function leesHerh(o){
+  if("relAnker" in o){
+    o.rel = o.relAnker ? { anker:o.relAnker, van: +o.relVan || 0, tot: o.relTot === "" ? (+o.relVan || 0) + 14 : +o.relTot } : undefined;
+    if(!o.rel) delete o.rel;
+    delete o.relAnker; delete o.relVan; delete o.relTot;
+  }
+  if(!o.vervalt) delete o.vervalt;
   if(o.herhaling === "week"){ o.maanden = []; } else { delete o.vanaf; delete o.tot; delete o.elkJaar; }
   delete o.elkeMaand; return o;
 }
@@ -638,7 +679,8 @@ function claudeVraag(naam){
   return `Maak een verzorgingskaart voor deze plant in mijn tuin (Nederland): ${naam || "[plantnaam]"}.
 Geef ALLEEN JSON terug in precies dit formaat (maanden als getallen 1-12):
 {"naam":"","latijn":"","soort":"sier of kas","licht":"zon/halfschaduw/schaduw","water":"weinig/matig/veel","voeding":"","grond":"","winterhard":"","hoogte":"","bloei":[6,7],"giftigKat":"ja/nee/onbekend","notities":"","taken":[{"titel":"","maanden":[3],"uitleg":"","herhaling":"periode"}]}
-"herhaling" is "periode" (één keer in die maanden, bijv. snoeien) of "maand" (elke maand opnieuw, bijv. bijmesten of oogsten).`;
+"herhaling" is "periode" (één keer in die maanden, bijv. snoeien) of "maand" (elke maand opnieuw, bijv. bijmesten of oogsten).
+Voor groenten en kasplanten mag je ook toevoegen: "pootNa" (dagen van zaaien tot uitplanten) en per taak "rel":{"anker":"zaai" of "poot","van":dagen,"tot":dagen} (bijv. verspenen 14-28 dagen na zaaien), en "vervalt":"zaai" of "poot" voor de taak die het zaaien of uitplanten zelf is.`;
 }
 
 function plantForm(id, basis){
@@ -667,6 +709,13 @@ function plantForm(id, basis){
       <div><label>Soort</label><select data-v="soort"><option value="sier" ${d.soort!=="kas"?"selected":""}>Siertuin</option><option value="kas" ${d.soort==="kas"?"selected":""}>Kas / moestuin</option></select></div>
     </div>
     <div class="twee">${veld("aantal","Aantal")}${veld("geplant","Geplant (datum of jaar)")}</div>
+    <div class="kaart" style="background:#fafbf8;margin-top:12px">
+      <b>🌱 Teelt</b> <span class="zacht klein">vooral voor kas en moestuin</span>
+      <div class="twee"><div><label>Gezaaid op</label><input type="date" data-v="gezaaid" value="${esc(d.gezaaid||"")}"></div>
+      <div><label>Uitgeplant / gepoot op</label><input type="date" data-v="gepoot" value="${esc(d.gepoot||"")}"></div></div>
+      <label>Dagen van zaaien tot uitplanten (om de plantdatum te schatten)</label><input type="number" min="0" data-v="pootNa" value="${esc(d.pootNa??"")}" style="max-width:140px">
+      <p class="zacht klein" style="margin-bottom:0">Met een datum rekenen gekoppelde taken (zoals verspenen of eerste oogst) vanaf die dag in plaats van met vaste maanden.</p>
+    </div>
     <div class="twee">${veld("licht","☀️ Licht","zon / halfschaduw / schaduw")}${veld("water","💧 Water","weinig / matig / veel")}</div>
     <div class="twee">${veld("voeding","🧪 Voeding")}${veld("grond","🪨 Grond")}</div>
     <div class="twee">${veld("winterhard","❄️ Winterhard")}${veld("hoogte","📏 Hoogte")}</div>
@@ -674,9 +723,11 @@ function plantForm(id, basis){
     <label>🌸 Bloeimaanden</label>${mkeus("bloei", d.bloei)}
     <label>Notities</label><textarea data-v="notities">${esc(d.notities||"")}</textarea>
     <h3>Verzorgingstaken</h3>
+    ${(() => { const bi = TUIN_BIBLIOTHEEK.findIndex(b => b.naam === d.naam); return id && bi >= 0 ? `<p><button class="knop licht klein" data-act="bibbijwerk" data-bi="${bi}">↻ Taken bijwerken uit de bibliotheek</button> <span class="zacht klein">vervangt de taken hieronder door de nieuwste versie</span></p>` : ""; })()}
     <div class="takenedit">${d.taken.map((t,i) => `<div class="kaart" data-taak="${i}">
       <div class="rij"><input data-t="titel" value="${esc(t.titel)}" placeholder="Wat moet er gebeuren?" style="flex:1"><button class="knop rood klein" data-act="taakweg" data-i="${i}">✕</button></div>
       ${herhVelden("data-t", t, "t"+i)}
+      ${relVelden(t)}
       <div class="twee" style="margin-top:6px"><input data-t="uitleg" value="${esc(t.uitleg||"")}" placeholder="Uitleg (optioneel)">
       <select data-t="wie"><option value="">Vaste persoon? —</option>${inst.personen.map(p=>`<option ${t.wie===p?"selected":""}>${esc(p)}</option>`).join("")}</select></div>
     </div>`).join("")}</div>
@@ -691,6 +742,7 @@ function leesPlantForm(){
   const f = $("#pform"); if(!f || !concept) return;
   f.querySelectorAll("[data-v]").forEach(el => concept[el.dataset.v] = el.value.trim());
   concept.aantal = Math.max(1, parseInt(concept.aantal) || 1);
+  concept.pootNa = concept.pootNa === "" || concept.pootNa == null ? "" : Math.max(0, parseInt(concept.pootNa) || 0);
   concept.bloei = leesMkeus(f.querySelector('[data-mk="bloei"]'));
   f.querySelectorAll("[data-taak]").forEach(el => {
     const t = concept.taken[+el.dataset.taak];
@@ -745,6 +797,14 @@ document.addEventListener("click", async e => {
     case "filterwie": filterWie = ds.wie; render(); break;
     case "open": el.closest(".taak").classList.toggle("open"); break;
     case "vink": case "overslaan": {
+      // Vink je "zaaien" of "uitplanten" af, dan wordt die datum (vandaag) bij de plant ingevuld.
+      if(a === "vink"){
+        const t = alleTaken().find(x => x.key === ds.key);
+        if(t && t.vervalt && t.plant){
+          const veld = t.vervalt === "zaai" ? "gezaaid" : "gepoot", p = get(t.plant.id);
+          if(p && !p.data[veld]){ zet("plant", { ...p.data, [veld]: dstr(new Date()) }, p.id); render(); melding(`${t.vervalt === "zaai" ? "Zaaidatum" : "Plantdatum"} ingevuld: vandaag. De rest van de taken rekent nu vanaf deze datum.`); break; }
+        }
+      }
       if(ds.w){
         const s0 = get(`s|${ds.key}|${ds.w}`), s = s0 ? s0.data : {};
         if(a === "vink") zetStatusW(ds.key, ds.w, s.gedaan ? { gedaan:false, door:"", op:"" } : { gedaan:true, overgeslagen:false, door: inst.ik || "", op: nu() });
@@ -763,6 +823,7 @@ document.addEventListener("click", async e => {
     case "kalterug": kalMaand = null; render(); break;
     case "nieuweplant": plantForm(null); break;
     case "plantbewerk": plantForm(ds.id); break;
+    case "bibbijwerk": { leesPlantForm(); const b = TUIN_BIBLIOTHEEK[+ds.bi]; concept.taken = JSON.parse(JSON.stringify(b.taken)).map(t => ({ ...t, id: uid() })); if(b.pootNa && !concept.pootNa) concept.pootNa = b.pootNa; plantForm(dlg.querySelector('[data-act="plantopslaan"]').dataset.id, concept); melding("Taken bijgewerkt, vergeet niet op te slaan"); break; }
     case "taakerbij": leesPlantForm(); concept.taken.push({ id: uid(), titel:"", maanden:[], uitleg:"" }); plantForm(dlg.querySelector('[data-act="plantopslaan"]').dataset.id || null, concept); break;
     case "taakweg": leesPlantForm(); concept.taken.splice(+ds.i, 1); plantForm(dlg.querySelector('[data-act="plantopslaan"]').dataset.id || null, concept); break;
     case "kopieervraag": {
