@@ -179,9 +179,9 @@ window.TUIN_STANDAARDTAKEN = [
 ];
 
 window.TUIN_STANDAARDZONES = [
-  { id: "seed-zone-terras",        naam: "Terras",        type: "tuin", zon: "zon", notitie: "", volgorde: 1 },
-  { id: "seed-zone-achtertuin",    naam: "Achtertuin",    type: "tuin", zon: "zon", notitie: "", volgorde: 2 },
-  { id: "seed-zone-zijtuin",       naam: "Zijtuin",       type: "tuin", zon: "zon", notitie: "", volgorde: 3 },
+  { id: "seed-zone-terras",        naam: "Terras",        type: "tuin", zon: "halfschaduw", notitie: "", volgorde: 1 },
+  { id: "seed-zone-achtertuin",    naam: "Achtertuin",    type: "tuin", zon: "halfschaduw", notitie: "", volgorde: 2 },
+  { id: "seed-zone-zijtuin",       naam: "Zijtuin",       type: "tuin", zon: "schaduw", notitie: "", volgorde: 3 },
   { id: "seed-zone-voortuin",      naam: "Voortuin",      type: "tuin", zon: "zon", notitie: "", volgorde: 4 },
   { id: "seed-zone-voortuin-huis", naam: "Voortuin huis", type: "tuin", zon: "zon", notitie: "", volgorde: 5 },
   { id: "seed-zone-kas",           naam: "Kas",           type: "kas",  zon: "zon", notitie: "Later komt er een grotere kas bij.", volgorde: 6 }

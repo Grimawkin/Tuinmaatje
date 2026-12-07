@@ -145,7 +145,7 @@ function wis(id){
 // Standaardzones en -taken. Ze krijgen een oude tijdstempel: zo wint elke echte wijziging
 // (ook van een ander apparaat) altijd van de standaardversie. Verhoog ZAAITIJD als de standaardlijst
 // verandert: onaangeraakte standaarditems worden dan bijgewerkt, zelf bewerkte of verwijderde niet.
-const ZAAITIJD = "2000-01-02T00:00:00.000Z";
+const ZAAITIJD = "2000-01-03T00:00:00.000Z";
 function zaai(){
   const oudOf = id => !items[id] || items[id].updated_at < ZAAITIJD;
   for(const z of TUIN_STANDAARDZONES){ if(oudOf(z.id)) zet("zone", { naam:z.naam, type:z.type, zon:z.zon, notitie:z.notitie, volgorde:z.volgorde }, z.id, ZAAITIJD); }
