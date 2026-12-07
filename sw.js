@@ -1,5 +1,5 @@
 // Tuinmaatje service worker: werkt ook zonder internet (bijv. achter in de tuin).
-const CACHE = "tuinmaatje-v6";
+const CACHE = "tuinmaatje-1.6";   // gelijk houden met VERSIE in index.html
 const BESTANDEN = ["./", "index.html", "bibliotheek.js", "manifest.webmanifest", "icon.svg", "icon-180.png", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {
