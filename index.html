@@ -142,14 +142,17 @@ function wis(id){
   items[id] = n; wachtrij[id] = n; bewaarLokaal(); planSync();
 }
 
+// Standaardzones en -taken. Ze krijgen een oude tijdstempel: zo wint elke echte wijziging
+// (ook van een ander apparaat) altijd van de standaardversie. Verhoog ZAAITIJD als de standaardlijst
+// verandert: onaangeraakte standaarditems worden dan bijgewerkt, zelf bewerkte of verwijderde niet.
+const ZAAITIJD = "2000-01-02T00:00:00.000Z";
 function zaai(){
-  if(lees("gezaaid", false)) return;
-  // Oude tijdstempel: zo wint elke echte wijziging (ook van een ander apparaat) altijd van de standaardversie.
-  const oud = "2000-01-01T00:00:00.000Z";
-  for(const z of TUIN_STANDAARDZONES){ if(!items[z.id]) zet("zone", { naam:z.naam, type:z.type, zon:z.zon, notitie:z.notitie }, z.id, oud); }
-  for(const t of TUIN_STANDAARDTAKEN){ if(!items[t.id]) zet("taak", { titel:t.titel, maanden:t.maanden, zone:t.zone, uitleg:t.uitleg, wie:"" }, t.id, oud); }
-  schrijf("gezaaid", true);
-  const d = new Date(); schrijf("start", d.getFullYear()*12 + d.getMonth());
+  const oudOf = id => !items[id] || items[id].updated_at < ZAAITIJD;
+  for(const z of TUIN_STANDAARDZONES){ if(oudOf(z.id)) zet("zone", { naam:z.naam, type:z.type, zon:z.zon, notitie:z.notitie, volgorde:z.volgorde }, z.id, ZAAITIJD); }
+  // Verouderde standaardzones (niet meer in de lijst, nooit bewerkt) opruimen
+  for(const it of Object.values(items)) if(it.type==="zone" && it.id.startsWith("seed-") && it.updated_at < ZAAITIJD && !TUIN_STANDAARDZONES.some(z=>z.id===it.id)) wis(it.id);
+  for(const t of TUIN_STANDAARDTAKEN){ if(!items[t.id]) zet("taak", { titel:t.titel, maanden:t.maanden, zone:t.zone, uitleg:t.uitleg, wie:"" }, t.id, ZAAITIJD); }
+  if(lees("start", null) === null){ const d = new Date(); schrijf("start", d.getFullYear()*12 + d.getMonth()); }
 }
 
 /* ---- Supabase ---- */
@@ -245,6 +248,7 @@ function periodeStatus(t, j, m){
   return eigen;
 }
 function takenVoor(j, m){ return alleTaken().filter(t => t.maanden.includes(m) && (!t.eenmalig || t.eenmalig === j)).map(t => ({ ...t, jaar:j, maand:m, st: periodeStatus(t, j, m) })); }
+function zoneSort(a,b){ return (a.data.volgorde ?? 99) - (b.data.volgorde ?? 99) || (a.data.type==="kas") - (b.data.type==="kas") || a.data.naam.localeCompare(b.data.naam); }
 function zoneNaam(id){ const z = get(id); return z ? z.data.naam : ""; }
 function isKas(zoneId){ const z = get(zoneId); return z && z.data.type === "kas"; }
 
@@ -356,7 +360,7 @@ function mbalk(p){
   return `<div class="mbalk" title="geel = bloei, groen = taken">${MKORT.map((k,i) => `<span class="${b.has(i+1)?"b":tm.has(i+1)?"t":""}" title="${k}"></span>`).join("")}</div>`;
 }
 function vPlanten(){
-  const zones = lijst("zone");
+  const zones = lijst("zone").sort(zoneSort);
   let pl = lijst("plant").sort((a,b) => a.data.naam.localeCompare(b.data.naam));
   if(zoekPlant){ const q = zoekPlant.toLowerCase(); pl = pl.filter(p => (p.data.naam+" "+(p.data.latijn||"")).toLowerCase().includes(q)); }
   if(filterZone) pl = pl.filter(p => p.data.zone === filterZone);
@@ -374,7 +378,7 @@ function vPlanten(){
 }
 
 function vZones(){
-  const zones = lijst("zone").sort((a,b) => (a.data.type==="kas") - (b.data.type==="kas") || a.data.naam.localeCompare(b.data.naam));
+  const zones = lijst("zone").sort(zoneSort);
   return `<p class="zacht">Zones zijn de delen van je tuin: voortuin, borders, gazon, het kasje. Later komt hier de plattegrond.</p>
     <button class="knop" data-act="nieuwezone">+ Zone toevoegen</button>
     <div style="margin-top:12px">${zones.map(z => {
@@ -407,7 +411,7 @@ function vInstellingen(){
 /* ============ Dialoog: plant ============ */
 const dlg = $("#dlg");
 let concept = null;  // plant in bewerking
-function zonesOpties(sel){ return `<option value="">— geen —</option>` + lijst("zone").map(z => `<option value="${z.id}" ${sel===z.id?"selected":""}>${esc(z.data.naam)}${z.data.type==="kas"?" (kas)":""}</option>`).join(""); }
+function zonesOpties(sel){ return `<option value="">— geen —</option>` + lijst("zone").sort(zoneSort).map(z => `<option value="${z.id}" ${sel===z.id?"selected":""}>${esc(z.data.naam)}${z.data.type==="kas"?" (kas)":""}</option>`).join(""); }
 function mkeus(naam, sel){ sel = new Set(sel||[]); return `<div class="mkeus" data-mk="${naam}">${MKORT.map((k,i) => `<span class="${sel.has(i+1)?"aan":""}" data-m="${i+1}">${k}</span>`).join("")}</div>`; }
 function leesMkeus(el){ return [...el.querySelectorAll("span.aan")].map(s => +s.dataset.m); }
 dlg.addEventListener("click", e => { const s = e.target.closest(".mkeus span"); if(s) s.classList.toggle("aan"); });
@@ -578,7 +582,7 @@ document.addEventListener("click", async e => {
     case "plantweg": if(zeker(el, "Deze plant en zijn taken verwijderen? Klik nogmaals")){ wis(ds.id); dlg.close(); render(); } break;
     case "nieuwezone": zoneForm(null); break;
     case "zonebewerk": zoneForm(ds.id); break;
-    case "zoneopslaan": { const d = formData("#zform"); if(!d.naam){ melding("Geef de zone een naam"); break; } zet("zone", d, ds.id || undefined); dlg.close(); render(); break; }
+    case "zoneopslaan": { const d = formData("#zform"); d.volgorde = ds.id && get(ds.id) ? get(ds.id).data.volgorde : 50; if(!d.naam){ melding("Geef de zone een naam"); break; } zet("zone", d, ds.id || undefined); dlg.close(); render(); break; }
     case "zoneweg": if(zeker(el, "Zone verwijderen? Planten blijven bestaan, maar zonder zone. Klik nogmaals")){ wis(ds.id); dlg.close(); render(); } break;
     case "nieuwetaak": taakForm(null, ds.m ? +ds.m : null, ds.j ? +ds.j : null); break;
     case "taakbewerk": taakForm(ds.id); break;
