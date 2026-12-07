@@ -115,13 +115,14 @@ details summary{cursor:pointer;color:var(--groen);font-weight:600;margin:8px 0}
 <dialog id="dlg"></dialog>
 <div class="melding" id="melding"></div>
 
-<script src="bibliotheek.js?v=1.8"></script>
+<script src="bibliotheek.js?v=1.9"></script>
 <script>
 "use strict";
 /* ============ Basis ============ */
 // Versie: ophogen bij elke wijziging, samen met CACHE in sw.js
-const VERSIE = "1.8";
+const VERSIE = "1.9";
 const WIJZIGINGEN = [
+  ["1.9", "7 dec 2026", "Taken verwijderen en bewerken kan nu direct vanuit de takenlijst (tik op een taak)."],
   ["1.8", "7 dec 2026", "Updates komen sneller binnen (geen oude versie meer uit de browsercache)."],
   ["1.7", "7 dec 2026", "Druif (druivenstruik) toegevoegd aan de bibliotheek."],
   ["1.6", "7 dec 2026", "Versienummer en dit overzicht bij Instellingen."],
@@ -440,8 +441,9 @@ function taakRij(t, opts={}){
         <div class="rij" style="margin-top:6px">
           <select data-act="wie" ${d}><option value="">— wie? —</option>${inst.personen.map(p => `<option ${p===wie?"selected":""}>${esc(p)}</option>`).join("")}</select>
           <button class="knop licht klein" data-act="overslaan" ${d}>${t.st.overgeslagen ? "Toch doen" : t.wk ? "Overslaan deze week" : "Overslaan dit jaar"}</button>
-          ${t.plant ? `<button class="knop licht klein" data-act="plant" data-id="${t.plant.id}">Plant bekijken</button>` : ""}
+          ${t.plant ? `<button class="knop licht klein" data-act="plant" data-id="${t.plant.id}">Plant bekijken</button><button class="knop licht klein" data-act="plantbewerk" data-id="${t.plant.id}">Taak bewerken</button>` : ""}
           ${t.taak ? `<button class="knop licht klein" data-act="taakbewerk" data-id="${t.taak.id}">Taak bewerken</button>` : ""}
+          <button class="knop rood klein" data-act="taakwegrij" data-key="${esc(t.key)}">Taak verwijderen</button>
         </div>
       </div>
     </div>
@@ -504,7 +506,7 @@ function vKalender(){
       </div>`; }).join("")}</div>
     <p style="margin-top:14px"><button class="knop licht" data-act="nieuwetaak">+ Algemene tuintaak</button></p>
     <h3>Algemene tuintaken</h3>
-    <div class="kaart">${lijst("taak").sort((a,b)=>a.data.titel.localeCompare(b.data.titel)).map(t => `<div class="taak"><div class="midden"><div class="titel" data-act="taakbewerk" data-id="${t.id}">${esc(t.data.titel)}</div><div class="sub">${herhTekst(t.data)}${t.data.eenmalig ? " "+t.data.eenmalig+" (eenmalig)" : ""}${t.data.zone ? " · 📍 "+esc(zoneNaam(t.data.zone)) : ""}${t.data.wie ? " · "+esc(t.data.wie) : ""}</div></div></div>`).join("") || `<div class="leeg">Nog geen algemene taken.</div>`}</div>`;
+    <div class="kaart">${lijst("taak").sort((a,b)=>a.data.titel.localeCompare(b.data.titel)).map(t => `<div class="taak"><div class="midden"><div class="titel" data-act="taakbewerk" data-id="${t.id}">${esc(t.data.titel)} <span class="zacht klein">✎</span></div><div class="sub">${herhTekst(t.data)}${t.data.eenmalig ? " "+t.data.eenmalig+" (eenmalig)" : ""}${t.data.zone ? " · 📍 "+esc(zoneNaam(t.data.zone)) : ""}${t.data.wie ? " · "+esc(t.data.wie) : ""}</div></div></div>`).join("") || `<div class="leeg">Nog geen algemene taken.</div>`}</div>`;
 }
 
 function mbalk(p){
@@ -783,6 +785,11 @@ document.addEventListener("click", async e => {
       if(concept.soort === "kas" && !concept.zone){ const k = lijst("zone").find(z => z.data.type==="kas"); if(k) concept.zone = k.id; }
       const it = zet("plant", concept, ds.id || undefined);
       dlg.close(); concept = null; render(); melding("Plant opgeslagen"); toonPlant(it.id); break; }
+    case "taakwegrij": {
+      if(!zeker(el, "Taak voorgoed verwijderen? Klik nogmaals")) break;
+      if(ds.key.startsWith("t:")) wis(ds.key.slice(2));
+      else { const [, pid, tid] = ds.key.split(":"); const p = get(pid); if(p) zet("plant", { ...p.data, taken: (p.data.taken||[]).filter(t => t.id !== tid) }, pid); }
+      render(); melding("Taak verwijderd"); break; }
     case "fotogroot": toonFoto(ds.id); break;
     case "fotohoofd": { const f = get(ds.id), p = f && get(f.data.plant); if(p){ zet("plant", { ...p.data, hoofdfoto: f.id }, p.id); render(); toonFoto(f.id); } break; }
     case "fotoopslaan": { const f = get(ds.id); if(f){ zet("foto", { ...f.data, ...formData("#fform") }, f.id); toonPlant(f.data.plant); render(); } break; }
