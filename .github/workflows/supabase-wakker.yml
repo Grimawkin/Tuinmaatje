@@ -1,6 +1,7 @@
 # Houdt het gratis Supabase-project wakker: Supabase pauzeert gratis projecten na een week zonder gebruik.
 # Dit vraagt twee keer per week de database even "ben je er nog?".
-# Nodig: repository secrets SUPABASE_URL en SUPABASE_KEY (Settings > Secrets and variables > Actions).
+# Nodig: SUPABASE_URL en SUPABASE_KEY bij Settings > Secrets and variables > Actions,
+# als 'Repository secret' (tabblad Secrets) of als 'Repository variable' (tabblad Variables). Allebei werken.
 name: Supabase wakker houden
 
 on:
@@ -14,11 +15,11 @@ jobs:
     steps:
       - name: Database aanroepen
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY || vars.SUPABASE_KEY }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_KEY" ]; then
-            echo "SUPABASE_URL en/of SUPABASE_KEY ontbreken bij de repository secrets."; exit 1
+            echo "SUPABASE_URL en/of SUPABASE_KEY niet gevonden. Zet ze bij Settings > Secrets and variables > Actions (niet bij Codespaces, Dependabot of een Environment)."; exit 1
           fi
           code=$(curl -s -o antwoord.txt -w "%{http_code}" -X POST "${SUPABASE_URL%/}/rest/v1/rpc/wakker" \
             -H "apikey: $SUPABASE_KEY" -H "Authorization: Bearer $SUPABASE_KEY" -H "Content-Type: application/json" -d '{}')
