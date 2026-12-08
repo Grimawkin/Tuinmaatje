@@ -2,8 +2,6 @@
 # Dit vraagt twee keer per week de database even "ben je er nog?".
 # Nodig: SUPABASE_URL en SUPABASE_KEY bij Settings > Secrets and variables > Actions,
 # als 'Repository secret' (tabblad Secrets) of als 'Repository variable' (tabblad Variables). Allebei werken.
-# Staat er niets, dan gebruikt hij de waarden hieronder. Dat is de PUBLIEKE sleutel (bedoeld om openbaar te zijn);
-# de tuingegevens zijn alleen na inloggen bereikbaar. Zet hier nooit de secret/service_role-sleutel.
 name: Supabase wakker houden
 
 on:
@@ -17,8 +15,8 @@ jobs:
     steps:
       - name: Database aanroepen
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || 'https://azvmomkdmfbvfaekyepx.supabase.co' }}
-          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY || vars.SUPABASE_KEY || 'sb_publishable_2bCMWpwdlJqQA1PxYDhACg_n_e4coLs' }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY || vars.SUPABASE_KEY }}
         run: |
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_KEY" ]; then
             echo "SUPABASE_URL en/of SUPABASE_KEY niet gevonden. Zet ze bij Settings > Secrets and variables > Actions (niet bij Codespaces, Dependabot of een Environment)."; exit 1
