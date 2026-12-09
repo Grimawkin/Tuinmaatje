@@ -128,13 +128,14 @@ details summary{cursor:pointer;color:var(--groen);font-weight:600;margin:8px 0}
 <dialog id="dlg"></dialog>
 <div class="melding" id="melding"></div>
 
-<script src="bibliotheek.js?v=1.15"></script>
+<script src="bibliotheek.js?v=1.16"></script>
 <script>
 "use strict";
 /* ============ Basis ============ */
 // Versie: ophogen bij elke wijziging, samen met CACHE in sw.js
-const VERSIE = "1.15";
+const VERSIE = "1.16";
 const WIJZIGINGEN = [
+  ["1.16", "9 dec 2026", "Een plant kan nu in meerdere zones staan."],
   ["1.15", "8 dec 2026", "Donkere modus: automatisch, licht of donker (Instellingen → Weergave)."],
   ["1.14", "7 dec 2026", "Weer met waarschuwingen (nachtvorst, regen, droogte, hitte, storm), eerste nachtvorst automatisch in het dagboek, en weerrecords."],
   ["1.13", "7 dec 2026", "Tuindagboek (eigen tabblad, met foto's), ras per plant, en planten archiveren (dood, weggehaald, afgeoogst) in plaats van verwijderen."],
@@ -319,6 +320,9 @@ async function fotoToevoegen(plantId, file){
 }
 const STATUS = { dood:"💀 Dood", weg:"🗑️ Weggehaald", geoogst:"🧺 Afgeoogst" };
 const actief = p => !p.data.status || p.data.status === "actief";
+// Een plant kan in meerdere zones staan: data.zones (lijst). Oudere planten hebben alleen data.zone.
+const plantZones = p => (p.data.zones && p.data.zones.length) ? p.data.zones.filter(z => get(z)) : (p.data.zone && get(p.data.zone) ? [p.data.zone] : []);
+const zonesTekst = ids => ids.map(zoneNaam).filter(Boolean).join(", ");
 const plantNaam = p => p.data.naam + (p.data.ras ? " – " + p.data.ras : "");
 function toonBij(id){ const it = get(id); if(it && it.type === "notitie") toonNotitie(id); else toonPlant(id); }
 function fotosVan(plantId){ return lijst("foto").filter(f => f.data.plant === plantId).sort((a,b) => (b.data.datum||"").localeCompare(a.data.datum||"") || b.updated_at.localeCompare(a.updated_at)); }
@@ -493,7 +497,7 @@ function alleTaken(){
   for(const p of lijst("plant").filter(actief)){
     const a = ankers(p);
     for(const t of (p.data.taken || [])){
-      const basis = { key:`p:${p.id}:${t.id}`, titel:t.titel, uitleg:t.uitleg, plant:p, zone:p.data.zone, wie:t.wie||"", vervalt:t.vervalt||"" };
+      const basis = { key:`p:${p.id}:${t.id}`, titel:t.titel, uitleg:t.uitleg, plant:p, zone:plantZones(p)[0]||"", zones:plantZones(p), wie:t.wie||"", vervalt:t.vervalt||"" };
       if(t.vervalt && a.echt[t.vervalt]) continue;                       // al gezaaid / al geplant: klaar
       if(t.rel && t.rel.anker && a[t.rel.anker]){                        // gekoppeld aan een datum
         const van = +t.rel.van || 0, tot = t.rel.tot != null && t.rel.tot !== "" ? +t.rel.tot : van + 14;
@@ -504,7 +508,7 @@ function alleTaken(){
       uit.push({ ...basis, ...herhInfo(t) });
     }
   }
-  for(const t of lijst("taak")) uit.push({ key:`t:${t.id}`, titel:t.data.titel, uitleg:t.data.uitleg, ...herhInfo(t.data), eenmalig:t.data.eenmalig||0, zone:t.data.zone, wie:t.data.wie||"", taak:t });
+  for(const t of lijst("taak")) uit.push({ key:`t:${t.id}`, titel:t.data.titel, uitleg:t.data.uitleg, ...herhInfo(t.data), eenmalig:t.data.eenmalig||0, zone:t.data.zone, zones:t.data.zone ? [t.data.zone] : [], wie:t.data.wie||"", taak:t });
   return uit;
 }
 const statusId = (key, j, m) => `s|${key}|${j}-${m}`;
@@ -567,8 +571,8 @@ function filterTaken(t){
 function taakRij(t, opts={}){
   const wie = t.st.wie || t.wie || "";
   const kl = ["taak", t.st.gedaan ? "gedaan" : "", t.st.overgeslagen ? "overgeslagen" : ""].join(" ");
-  const zn = zoneNaam(t.zone);
-  const sub = [ t.plant ? "🌱 " + esc(t.plant.data.naam) : "", zn ? (isKas(t.zone) ? "🏠 " : "📍 ") + esc(zn) : "",
+  const zn = zonesTekst(t.zones || (t.zone ? [t.zone] : []));
+  const sub = [ t.plant ? "🌱 " + esc(t.plant.data.naam) : "", zn ? ((t.zones||[]).every(isKas) && (t.zones||[]).length ? "🏠 " : "📍 ") + esc(zn) : "",
     opts.oud ? `<span class="badge oud">${MKORT[t.maand-1]}</span>` : "",
     t.herhaling === "rel" ? `📆 ${dmooi(t.vanaf)} – ${dmooi(t.tot)}${t.geschat ? " (geschat)" : ""}` : t.wk && t.tot ? `t/m ${dmooi(t.tot)}` : "",
     t.st.gedaan ? `✓ ${esc(t.st.door||"")}` : "", t.st.overgeslagen ? "overgeslagen" : "" ].filter(Boolean).join(" · ");
@@ -662,7 +666,7 @@ function vPlanten(){
   const archief = lijst("plant").filter(p => !actief(p));
   let pl = lijst("plant").filter(p => toonArchief ? !actief(p) : actief(p)).sort((a,b) => plantNaam(a).localeCompare(plantNaam(b)));
   if(zoekPlant){ const q = zoekPlant.toLowerCase(); pl = pl.filter(p => (p.data.naam+" "+(p.data.ras||"")+" "+(p.data.latijn||"")).toLowerCase().includes(q)); }
-  if(filterZone) pl = pl.filter(p => p.data.zone === filterZone);
+  if(filterZone) pl = pl.filter(p => plantZones(p).includes(filterZone));
   return `<div class="rij"><button class="knop" data-act="nieuweplant">+ Plant toevoegen</button></div>
     <div class="rij" style="margin-top:10px">
       <input id="zoek" placeholder="Zoeken…" value="${esc(zoekPlant)}" style="flex:2;min-width:140px">
@@ -674,14 +678,14 @@ function vPlanten(){
       ${hf ? imgFoto(hf.data.mini, "mini") : `<div class="mini" style="display:flex;align-items:center;justify-content:center;font-size:26px">🌱</div>`}<div>
       <div class="rij tussen"><span class="naam">${esc(p.data.naam)}${p.data.ras ? ` <span class="zacht" style="font-weight:400">– ${esc(p.data.ras)}</span>` : ""}${p.data.aantal>1 ? ` <span class="zacht">×${p.data.aantal}</span>` : ""}</span>
       <span>${!actief(p) ? `<span class="badge oud">${STATUS[p.data.status]||"archief"}</span>` : ""}${p.data.soort==="kas" ? `<span class="badge kas">kas</span>` : ""}${/^ja/.test(p.data.giftigKat||"") ? `<span class="badge gif" title="Giftig voor katten">🐈 giftig</span>` : ""}</span></div>
-      <div class="zacht klein">${[p.data.latijn ? "<i>"+esc(p.data.latijn)+"</i>" : "", p.data.zone ? "📍 "+esc(zoneNaam(p.data.zone)) : "", p.data.licht ? "☀️ "+esc(p.data.licht) : "", p.data.water ? "💧 "+esc(p.data.water) : ""].filter(Boolean).join(" · ")}</div>
+      <div class="zacht klein">${[p.data.latijn ? "<i>"+esc(p.data.latijn)+"</i>" : "", plantZones(p).length ? "📍 "+esc(zonesTekst(plantZones(p))) : "", p.data.licht ? "☀️ "+esc(p.data.licht) : "", p.data.water ? "💧 "+esc(p.data.water) : ""].filter(Boolean).join(" · ")}</div>
       ${mbalk(p)}</div></div></div>`; }).join("") : `<div class="leeg">${lijst("plant").length ? "Niets gevonden." : "Nog geen planten. Voeg je eerste plant toe; kies uit de bibliotheek, dan staat de verzorging er meteen bij."}</div>`}`;
 }
 
 function vDagboek(){
   const zones = lijst("zone").sort(zoneSort);
   let n = lijst("notitie").sort((a,b) => (b.data.datum||"").localeCompare(a.data.datum||"") || b.updated_at.localeCompare(a.updated_at));
-  if(dagboekZone) n = n.filter(x => x.data.zone === dagboekZone || (x.data.plant && get(x.data.plant) && get(x.data.plant).data.zone === dagboekZone));
+  if(dagboekZone) n = n.filter(x => x.data.zone === dagboekZone || (x.data.plant && get(x.data.plant) && plantZones(get(x.data.plant)).includes(dagboekZone)));
   let maand = "", html = "";
   for(const x of n){
     const mk = (x.data.datum||"").slice(0,7);
@@ -721,7 +725,7 @@ function vZones(){
   return `<p class="zacht">Zones zijn de delen van je tuin: voortuin, borders, gazon, het kasje. Later komt hier de plattegrond.</p>
     <button class="knop" data-act="nieuwezone">+ Zone toevoegen</button>
     <div style="margin-top:12px">${zones.map(z => {
-      const pl = lijst("plant").filter(p => p.data.zone === z.id && actief(p));
+      const pl = lijst("plant").filter(p => plantZones(p).includes(z.id) && actief(p));
       return `<div class="kaart"><div class="rij tussen"><b>${z.data.type==="kas" ? "🏠" : "📍"} ${esc(z.data.naam)}</b><button class="knop licht klein" data-act="zonebewerk" data-id="${z.id}">Bewerken</button></div>
         <div class="zacht klein">${z.data.type==="kas" ? "Kas" : "Tuin"} · ☀️ ${esc(z.data.zon||"?")}${z.data.notitie ? " · "+esc(z.data.notitie) : ""}</div>
         <div style="margin-top:6px">${pl.length ? pl.map(p => `<span class="chip" data-act="plant" data-id="${p.id}">${esc(p.data.naam)}</span>`).join(" ") : `<span class="zacht klein">Nog geen planten.</span>`}</div></div>`; }).join("")}</div>`;
@@ -777,7 +781,7 @@ function toonPlant(id){
     ${!actief(p) ? `<div class="kaart" style="background:var(--oranjelicht);border:0;margin-top:12px"><b>${STATUS[d.status]||"Archief"}</b>${d.statusDatum ? " · " + dmooi(d.statusDatum, true) : ""}${d.statusReden ? `<br>${esc(d.statusReden)}` : ""}<br><button class="knop licht klein" data-act="terugzetten" data-id="${id}" style="margin-top:6px">↩ Terug in de tuin zetten</button></div>` : ""}
     ${hf ? `<div data-act="fotogroot" data-id="${hf.id}" style="cursor:zoom-in">${imgFoto(hf.data.pad, "hoofdfoto")}</div>` : ""}
     ${d.latijn ? `<p class="zacht"><i>${esc(d.latijn)}</i></p>` : ""}
-    <div class="twee" style="gap:10px">${r("📍 Zone", zoneNaam(d.zone))}${r("Aantal", d.aantal>1 ? String(d.aantal) : "")}${r("☀️ Licht", d.licht)}${r("💧 Water", d.water)}${r("🧪 Voeding", d.voeding)}${r("🪨 Grond", d.grond)}${r("❄️ Winterhard", d.winterhard)}${r("📏 Hoogte", d.hoogte)}${r("🐈 Giftig voor katten", d.giftigKat)}${r("🗓️ Geplant", d.geplant)}${r("🌼 Bloei", (d.bloei||[]).map(m=>MKORT[m-1]).join(", "))}</div>
+    <div class="twee" style="gap:10px">${r(plantZones(p).length > 1 ? "📍 Zones" : "📍 Zone", zonesTekst(plantZones(p)))}${r("Aantal", d.aantal>1 ? String(d.aantal) : "")}${r("☀️ Licht", d.licht)}${r("💧 Water", d.water)}${r("🧪 Voeding", d.voeding)}${r("🪨 Grond", d.grond)}${r("❄️ Winterhard", d.winterhard)}${r("📏 Hoogte", d.hoogte)}${r("🐈 Giftig voor katten", d.giftigKat)}${r("🗓️ Geplant", d.geplant)}${r("🌼 Bloei", (d.bloei||[]).map(m=>MKORT[m-1]).join(", "))}</div>
     ${mbalk(p)}
     ${(() => { const a = ankers(p); if(!a.zaai && !a.poot) return ""; const rt = relTaken().filter(t => t.plant && t.plant.id === id).sort((x,y) => x.vanaf.localeCompare(y.vanaf));
       return `<h3>Verloop</h3><div class="kaart klein">
@@ -884,11 +888,11 @@ function plantForm(id, basis){
         <button class="knop licht klein" data-act="neemover">Overnemen</button>
       </details></div>` : ""}
     <div class="twee">${veld("naam","Naam *","bijv. Tomaat")}${veld("ras","Ras / variëteit","bijv. Gardener's Delight")}</div>
-    ${veld("latijn","Latijnse naam")}
-    <div class="twee">
-      <div><label>Zone</label><select data-v="zone">${zonesOpties(d.zone)}</select></div>
+    <div class="twee">${veld("latijn","Latijnse naam")}
       <div><label>Soort</label><select data-v="soort"><option value="sier" ${d.soort!=="kas"?"selected":""}>Siertuin</option><option value="kas" ${d.soort==="kas"?"selected":""}>Kas / moestuin</option></select></div>
     </div>
+    <label>Zone(s) <span class="zacht">— tik alle zones aan waar deze plant staat</span></label>
+    <div class="chips" id="zonekeus">${(() => { const gekozen = new Set(d.zones && d.zones.length ? d.zones : (d.zone ? [d.zone] : [])); return lijst("zone").sort(zoneSort).map(z => `<span class="chip ${gekozen.has(z.id)?"aan":""}" data-act="zonetoggle" data-id="${z.id}">${z.data.type==="kas"?"🏠":"📍"} ${esc(z.data.naam)}</span>`).join(""); })()}</div>
     <div class="twee">${veld("aantal","Aantal")}${veld("geplant","Geplant (datum of jaar)")}</div>
     <div class="kaart" style="background:var(--vlak2);margin-top:12px">
       <b>🌱 Teelt</b> <span class="zacht klein">vooral voor kas en moestuin</span>
@@ -917,12 +921,14 @@ function plantForm(id, basis){
   </div>`;
   if(!dlg.open) dlg.showModal();
   const bk = $("#bibkeus");
-  if(bk) bk.addEventListener("change", () => { if(bk.value==="") return; leesPlantForm(); const b = TUIN_BIBLIOTHEEK[+bk.value]; plantForm(null, { ...b, zone: concept.zone || (b.soort==="kas" ? (lijst("zone").find(z=>z.data.type==="kas")||{}).id : ""), aantal: concept.aantal||1, geplant: concept.geplant||"" }); });
+  if(bk) bk.addEventListener("change", () => { if(bk.value==="") return; leesPlantForm(); const b = TUIN_BIBLIOTHEEK[+bk.value]; const kasZ = (lijst("zone").find(z=>z.data.type==="kas")||{}).id; plantForm(null, { ...b, zones: concept.zones && concept.zones.length ? concept.zones : (b.soort==="kas" && kasZ ? [kasZ] : []), aantal: concept.aantal||1, geplant: concept.geplant||"" }); });
 }
 function leesPlantForm(){
   const f = $("#pform"); if(!f || !concept) return;
   f.querySelectorAll("[data-v]").forEach(el => concept[el.dataset.v] = el.value.trim());
   concept.aantal = Math.max(1, parseInt(concept.aantal) || 1);
+  const zk = f.querySelector("#zonekeus");
+  if(zk){ concept.zones = [...zk.querySelectorAll(".chip.aan")].map(c => c.dataset.id); concept.zone = concept.zones[0] || ""; }
   concept.pootNa = concept.pootNa === "" || concept.pootNa == null ? "" : Math.max(0, parseInt(concept.pootNa) || 0);
   concept.bloei = leesMkeus(f.querySelector('[data-mk="bloei"]'));
   f.querySelectorAll("[data-taak]").forEach(el => {
@@ -1018,7 +1024,7 @@ document.addEventListener("click", async e => {
       const raw = $("#claudejson").value; const m = raw.match(/\{[\s\S]*\}/);
       try{
         const j = JSON.parse(m ? m[0] : raw);
-        plantForm(null, { ...j, zone: concept.zone, aantal: concept.aantal || 1, geplant: concept.geplant || "", taken: (j.taken||[]).map(t => ({ ...t, id: uid() })) });
+        plantForm(null, { ...j, zones: concept.zones || [], aantal: concept.aantal || 1, geplant: concept.geplant || "", taken: (j.taken||[]).map(t => ({ ...t, id: uid() })) });
         melding("Overgenomen, controleer en sla op");
       }catch(err){ melding("Dat lijkt geen geldige JSON"); }
       break; }
@@ -1026,7 +1032,7 @@ document.addEventListener("click", async e => {
       leesPlantForm();
       if(!concept.naam){ melding("Geef de plant een naam"); break; }
       concept.taken = concept.taken.filter(t => t.titel);
-      if(concept.soort === "kas" && !concept.zone){ const k = lijst("zone").find(z => z.data.type==="kas"); if(k) concept.zone = k.id; }
+      if(concept.soort === "kas" && !(concept.zones||[]).length){ const k = lijst("zone").find(z => z.data.type==="kas"); if(k){ concept.zones = [k.id]; concept.zone = k.id; } }
       const it = zet("plant", concept, ds.id || undefined);
       dlg.close(); concept = null; render(); melding("Plant opgeslagen"); toonPlant(it.id); break; }
     case "bewaarweer": {
@@ -1041,20 +1047,21 @@ document.addEventListener("click", async e => {
       break;
     case "weernu": haalWeer(true); melding("Weer wordt opgehaald…"); break;
     case "thema": inst.thema = ds.v; bewaarInst(); pasThemaToe(); render(); break;
+    case "zonetoggle": el.classList.toggle("aan"); break;
     case "archief": toonArchief = ds.v === "1"; render(); break;
     case "kiesstatus": el.parentElement.querySelectorAll(".chip").forEach(c => c.classList.toggle("aan", c === el)); break;
     case "archiveer": {
       const st = dlg.querySelector('#archform .chip.aan'); if(!st){ melding("Kies eerst: dood, weggehaald of afgeoogst"); break; }
       const p = get(ds.id), reden = $("#archreden").value.trim(), vandaag = dstr(new Date());
       zet("plant", { ...p.data, status: st.dataset.v, statusDatum: vandaag, statusReden: reden }, p.id);
-      zet("notitie", { datum: vandaag, zone: p.data.zone || "", plant: p.id, tekst: `${STATUS[st.dataset.v]}: ${plantNaam(p)}${reden ? ". " + reden : ""}` });
+      zet("notitie", { datum: vandaag, zone: plantZones(p).length === 1 ? plantZones(p)[0] : "", plant: p.id, tekst: `${STATUS[st.dataset.v]}: ${plantNaam(p)}${reden ? ". " + reden : ""}` });
       render(); toonPlant(p.id); melding("Gearchiveerd en in het dagboek gezet"); break; }
     case "terugzetten": { const p = get(ds.id); const { status, statusDatum, statusReden, ...rest } = p.data; zet("plant", { ...rest, status: "actief" }, p.id); render(); toonPlant(p.id); break; }
-    case "nieuwenotitie": toonNotitie(null, { plant: ds.plant || "", zone: ds.plant && get(ds.plant) ? get(ds.plant).data.zone : dagboekZone }); break;
+    case "nieuwenotitie": toonNotitie(null, { plant: ds.plant || "", zone: ds.plant && get(ds.plant) ? (plantZones(get(ds.plant)).length === 1 ? plantZones(get(ds.plant))[0] : "") : dagboekZone }); break;
     case "notitie": e.stopPropagation(); toonNotitie(ds.id); break;
     case "notitieopslaan": {
       const d = formData("#nform"); if(!d.tekst){ melding("Schrijf eerst iets op"); break; }
-      if(d.plant && !d.zone && get(d.plant)) d.zone = get(d.plant).data.zone || "";
+      if(d.plant && !d.zone && get(d.plant) && plantZones(get(d.plant)).length === 1) d.zone = plantZones(get(d.plant))[0];
       const it = zet("notitie", d, ds.id || undefined); render();
       if(ds.id) { dlg.close(); melding("Opgeslagen"); } else { toonNotitie(it.id); melding("Opgeslagen; je kunt nu foto's toevoegen"); }
       break; }
