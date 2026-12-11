@@ -128,13 +128,14 @@ details summary{cursor:pointer;color:var(--groen);font-weight:600;margin:8px 0}
 <dialog id="dlg"></dialog>
 <div class="melding" id="melding"></div>
 
-<script src="bibliotheek.js?v=1.16"></script>
+<script src="bibliotheek.js?v=1.17"></script>
 <script>
 "use strict";
 /* ============ Basis ============ */
 // Versie: ophogen bij elke wijziging, samen met CACHE in sw.js
-const VERSIE = "1.16";
+const VERSIE = "1.17";
 const WIJZIGINGEN = [
+  ["1.17", "11 dec 2026", "Aantal per zone: bijv. 3 lavendels op het terras en 5 in de voortuin."],
   ["1.16", "9 dec 2026", "Een plant kan nu in meerdere zones staan."],
   ["1.15", "8 dec 2026", "Donkere modus: automatisch, licht of donker (Instellingen → Weergave)."],
   ["1.14", "7 dec 2026", "Weer met waarschuwingen (nachtvorst, regen, droogte, hitte, storm), eerste nachtvorst automatisch in het dagboek, en weerrecords."],
@@ -323,6 +324,12 @@ const actief = p => !p.data.status || p.data.status === "actief";
 // Een plant kan in meerdere zones staan: data.zones (lijst). Oudere planten hebben alleen data.zone.
 const plantZones = p => (p.data.zones && p.data.zones.length) ? p.data.zones.filter(z => get(z)) : (p.data.zone && get(p.data.zone) ? [p.data.zone] : []);
 const zonesTekst = ids => ids.map(zoneNaam).filter(Boolean).join(", ");
+// Aantal per zone: data.aantallen = { zoneId: aantal }. Totaal = som daarvan (of data.aantal voor oudere planten).
+const aantalIn = (p, z) => (p.data.aantallen && p.data.aantallen[z]) || 0;
+function plantZonesTekst(p){
+  const zs = plantZones(p), a = p.data.aantallen || {};
+  return zs.map(z => zoneNaam(z) + (a[z] && (a[z] > 1 || zs.length > 1) ? ` (${a[z]})` : "")).join(", ");
+}
 const plantNaam = p => p.data.naam + (p.data.ras ? " – " + p.data.ras : "");
 function toonBij(id){ const it = get(id); if(it && it.type === "notitie") toonNotitie(id); else toonPlant(id); }
 function fotosVan(plantId){ return lijst("foto").filter(f => f.data.plant === plantId).sort((a,b) => (b.data.datum||"").localeCompare(a.data.datum||"") || b.updated_at.localeCompare(a.updated_at)); }
@@ -678,7 +685,7 @@ function vPlanten(){
       ${hf ? imgFoto(hf.data.mini, "mini") : `<div class="mini" style="display:flex;align-items:center;justify-content:center;font-size:26px">🌱</div>`}<div>
       <div class="rij tussen"><span class="naam">${esc(p.data.naam)}${p.data.ras ? ` <span class="zacht" style="font-weight:400">– ${esc(p.data.ras)}</span>` : ""}${p.data.aantal>1 ? ` <span class="zacht">×${p.data.aantal}</span>` : ""}</span>
       <span>${!actief(p) ? `<span class="badge oud">${STATUS[p.data.status]||"archief"}</span>` : ""}${p.data.soort==="kas" ? `<span class="badge kas">kas</span>` : ""}${/^ja/.test(p.data.giftigKat||"") ? `<span class="badge gif" title="Giftig voor katten">🐈 giftig</span>` : ""}</span></div>
-      <div class="zacht klein">${[p.data.latijn ? "<i>"+esc(p.data.latijn)+"</i>" : "", plantZones(p).length ? "📍 "+esc(zonesTekst(plantZones(p))) : "", p.data.licht ? "☀️ "+esc(p.data.licht) : "", p.data.water ? "💧 "+esc(p.data.water) : ""].filter(Boolean).join(" · ")}</div>
+      <div class="zacht klein">${[p.data.latijn ? "<i>"+esc(p.data.latijn)+"</i>" : "", plantZones(p).length ? "📍 "+esc(plantZonesTekst(p)) : "", p.data.licht ? "☀️ "+esc(p.data.licht) : "", p.data.water ? "💧 "+esc(p.data.water) : ""].filter(Boolean).join(" · ")}</div>
       ${mbalk(p)}</div></div></div>`; }).join("") : `<div class="leeg">${lijst("plant").length ? "Niets gevonden." : "Nog geen planten. Voeg je eerste plant toe; kies uit de bibliotheek, dan staat de verzorging er meteen bij."}</div>`}`;
 }
 
@@ -728,7 +735,7 @@ function vZones(){
       const pl = lijst("plant").filter(p => plantZones(p).includes(z.id) && actief(p));
       return `<div class="kaart"><div class="rij tussen"><b>${z.data.type==="kas" ? "🏠" : "📍"} ${esc(z.data.naam)}</b><button class="knop licht klein" data-act="zonebewerk" data-id="${z.id}">Bewerken</button></div>
         <div class="zacht klein">${z.data.type==="kas" ? "Kas" : "Tuin"} · ☀️ ${esc(z.data.zon||"?")}${z.data.notitie ? " · "+esc(z.data.notitie) : ""}</div>
-        <div style="margin-top:6px">${pl.length ? pl.map(p => `<span class="chip" data-act="plant" data-id="${p.id}">${esc(p.data.naam)}</span>`).join(" ") : `<span class="zacht klein">Nog geen planten.</span>`}</div></div>`; }).join("")}</div>`;
+        <div style="margin-top:6px">${pl.length ? pl.map(p => `<span class="chip" data-act="plant" data-id="${p.id}">${esc(p.data.naam)}${aantalIn(p, z.id) > 1 ? ` <span class="zacht">×${aantalIn(p, z.id)}</span>` : ""}</span>`).join(" ") : `<span class="zacht klein">Nog geen planten.</span>`}</div></div>`; }).join("")}</div>`;
 }
 
 function vInstellingen(){
@@ -781,7 +788,7 @@ function toonPlant(id){
     ${!actief(p) ? `<div class="kaart" style="background:var(--oranjelicht);border:0;margin-top:12px"><b>${STATUS[d.status]||"Archief"}</b>${d.statusDatum ? " · " + dmooi(d.statusDatum, true) : ""}${d.statusReden ? `<br>${esc(d.statusReden)}` : ""}<br><button class="knop licht klein" data-act="terugzetten" data-id="${id}" style="margin-top:6px">↩ Terug in de tuin zetten</button></div>` : ""}
     ${hf ? `<div data-act="fotogroot" data-id="${hf.id}" style="cursor:zoom-in">${imgFoto(hf.data.pad, "hoofdfoto")}</div>` : ""}
     ${d.latijn ? `<p class="zacht"><i>${esc(d.latijn)}</i></p>` : ""}
-    <div class="twee" style="gap:10px">${r(plantZones(p).length > 1 ? "📍 Zones" : "📍 Zone", zonesTekst(plantZones(p)))}${r("Aantal", d.aantal>1 ? String(d.aantal) : "")}${r("☀️ Licht", d.licht)}${r("💧 Water", d.water)}${r("🧪 Voeding", d.voeding)}${r("🪨 Grond", d.grond)}${r("❄️ Winterhard", d.winterhard)}${r("📏 Hoogte", d.hoogte)}${r("🐈 Giftig voor katten", d.giftigKat)}${r("🗓️ Geplant", d.geplant)}${r("🌼 Bloei", (d.bloei||[]).map(m=>MKORT[m-1]).join(", "))}</div>
+    <div class="twee" style="gap:10px">${r(plantZones(p).length > 1 ? "📍 Zones" : "📍 Zone", plantZonesTekst(p))}${r("Aantal", d.aantal>1 ? String(d.aantal) : "")}${r("☀️ Licht", d.licht)}${r("💧 Water", d.water)}${r("🧪 Voeding", d.voeding)}${r("🪨 Grond", d.grond)}${r("❄️ Winterhard", d.winterhard)}${r("📏 Hoogte", d.hoogte)}${r("🐈 Giftig voor katten", d.giftigKat)}${r("🗓️ Geplant", d.geplant)}${r("🌼 Bloei", (d.bloei||[]).map(m=>MKORT[m-1]).join(", "))}</div>
     ${mbalk(p)}
     ${(() => { const a = ankers(p); if(!a.zaai && !a.poot) return ""; const rt = relTaken().filter(t => t.plant && t.plant.id === id).sort((x,y) => x.vanaf.localeCompare(y.vanaf));
       return `<h3>Verloop</h3><div class="kaart klein">
@@ -893,7 +900,13 @@ function plantForm(id, basis){
     </div>
     <label>Zone(s) <span class="zacht">— tik alle zones aan waar deze plant staat</span></label>
     <div class="chips" id="zonekeus">${(() => { const gekozen = new Set(d.zones && d.zones.length ? d.zones : (d.zone ? [d.zone] : [])); return lijst("zone").sort(zoneSort).map(z => `<span class="chip ${gekozen.has(z.id)?"aan":""}" data-act="zonetoggle" data-id="${z.id}">${z.data.type==="kas"?"🏠":"📍"} ${esc(z.data.naam)}</span>`).join(""); })()}</div>
-    <div class="twee">${veld("aantal","Aantal")}${veld("geplant","Geplant (datum of jaar)")}</div>
+    ${(() => { const zs = (d.zones && d.zones.length ? d.zones : (d.zone ? [d.zone] : [])).filter(z => get(z));
+      if(!zs.length) return `<div class="twee">${veld("aantal","Aantal")}${veld("geplant","Geplant (datum of jaar)")}</div>`;
+      const a = d.aantallen || {}, totaal = zs.reduce((s, z) => s + (+a[z] || (zs.length === 1 ? +d.aantal || 1 : 1)), 0);
+      return `<label>Aantal per zone <span class="zacht">· totaal <span id="aantaltotaal">${totaal}</span></span></label>
+        <div class="kaart" style="background:var(--vlak2);padding:6px 12px">${zs.map(z => `<div class="rij tussen" style="padding:4px 0"><span>${isKas(z) ? "🏠" : "📍"} ${esc(zoneNaam(z))}</span>
+          <input type="number" min="0" inputmode="numeric" data-aantal-zone="${z}" value="${+a[z] || (zs.length === 1 ? +d.aantal || 1 : 1)}" style="width:80px;text-align:right"></div>`).join("")}</div>
+        ${veld("geplant","Geplant (datum of jaar)")}`; })()}
     <div class="kaart" style="background:var(--vlak2);margin-top:12px">
       <b>🌱 Teelt</b> <span class="zacht klein">vooral voor kas en moestuin</span>
       <div class="twee"><div><label>Gezaaid op</label><input type="date" data-v="gezaaid" value="${esc(d.gezaaid||"")}"></div>
@@ -926,9 +939,22 @@ function plantForm(id, basis){
 function leesPlantForm(){
   const f = $("#pform"); if(!f || !concept) return;
   f.querySelectorAll("[data-v]").forEach(el => concept[el.dataset.v] = el.value.trim());
-  concept.aantal = Math.max(1, parseInt(concept.aantal) || 1);
   const zk = f.querySelector("#zonekeus");
   if(zk){ concept.zones = [...zk.querySelectorAll(".chip.aan")].map(c => c.dataset.id); concept.zone = concept.zones[0] || ""; }
+  const invoer = [...f.querySelectorAll("[data-aantal-zone]")];
+  if(invoer.length){
+    const a = { ...(concept.aantallen || {}) };
+    for(const i of invoer) a[i.dataset.aantalZone] = Math.max(0, parseInt(i.value) || 0);
+    // alleen zones die nog gekozen zijn bewaren
+    concept.aantallen = Object.fromEntries((concept.zones || []).map(z => [z, a[z] != null ? a[z] : 1]));
+    concept.aantal = Math.max(1, Object.values(concept.aantallen).reduce((s, n) => s + n, 0));
+  } else {
+    if(concept.zones && concept.zones.length){   // net zones gekozen: aantallen aanvullen
+      const a = concept.aantallen || {};
+      concept.aantallen = Object.fromEntries(concept.zones.map(z => [z, a[z] != null ? a[z] : (concept.zones.length === 1 ? Math.max(1, parseInt(concept.aantal) || 1) : 1)]));
+      concept.aantal = Math.max(1, Object.values(concept.aantallen).reduce((s, n) => s + n, 0));
+    } else concept.aantal = Math.max(1, parseInt(concept.aantal) || 1);
+  }
   concept.pootNa = concept.pootNa === "" || concept.pootNa == null ? "" : Math.max(0, parseInt(concept.pootNa) || 0);
   concept.bloei = leesMkeus(f.querySelector('[data-mk="bloei"]'));
   f.querySelectorAll("[data-taak]").forEach(el => {
@@ -1047,7 +1073,10 @@ document.addEventListener("click", async e => {
       break;
     case "weernu": haalWeer(true); melding("Weer wordt opgehaald…"); break;
     case "thema": inst.thema = ds.v; bewaarInst(); pasThemaToe(); render(); break;
-    case "zonetoggle": el.classList.toggle("aan"); break;
+    case "zonetoggle": {
+      el.classList.toggle("aan");
+      const scroll = dlg.scrollTop; leesPlantForm();
+      plantForm(dlg.querySelector('[data-act="plantopslaan"]').dataset.id || null, concept); dlg.scrollTop = scroll; break; }
     case "archief": toonArchief = ds.v === "1"; render(); break;
     case "kiesstatus": el.parentElement.querySelectorAll(".chip").forEach(c => c.classList.toggle("aan", c === el)); break;
     case "archiveer": {
@@ -1126,7 +1155,8 @@ document.addEventListener("change", async e => {
     }catch(err){ melding("Dit is geen Tuinmaatje-back-up"); }
   }
 });
-document.addEventListener("input", e => { if(e.target.id === "zoek"){ zoekPlant = e.target.value; const pos = e.target.selectionStart; render(); const z = $("#zoek"); z.focus(); z.setSelectionRange(pos,pos); } });
+document.addEventListener("input", e => {
+  if(e.target.matches("[data-aantal-zone]")){ const t = $("#aantaltotaal"); if(t) t.textContent = [...document.querySelectorAll("[data-aantal-zone]")].reduce((s, i) => s + (parseInt(i.value) || 0), 0); } if(e.target.id === "zoek"){ zoekPlant = e.target.value; const pos = e.target.selectionStart; render(); const z = $("#zoek"); z.focus(); z.setSelectionRange(pos,pos); } });
 
 /* ============ Start ============ */
 zaai();
